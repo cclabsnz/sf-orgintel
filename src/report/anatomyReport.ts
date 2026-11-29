@@ -24,6 +24,8 @@ import type { AnatomyArtifact } from '../anatomy/types.js';
 import { buildBands, type Tile } from '../anatomy/view/bands.js';
 import { layoutBands, type PlacedBand } from '../anatomy/view/bandLayout.js';
 import { htmlDocument } from './shell.js';
+import { buildIntegrationMap } from '../anatomy/view/integrationMap.js';
+import { renderIntegrationMap } from './integrationMapView.js';
 
 export interface AnatomyReportInput {
   orgName: string;
@@ -65,6 +67,7 @@ export function renderAnatomyHtml(input: AnatomyReportInput): string {
     summarySection(input),
     coverageSection(input.artifact),
     bandsSection(input.artifact),
+    renderIntegrationMap(buildIntegrationMap(input.artifact)),
     identitySection(input.artifact),
   ].join('\n');
 
@@ -88,6 +91,7 @@ function summarySection(i: AnatomyReportInput): string {
     ['Personas (profile / licence)', String(a.personas.length)],
     ['Channels', String(a.channels.length)],
     ['Integration edges', String(a.edges.length)],
+    ['Inbound apps in use (90 days)', `${a.inbound.apps.filter((x) => x.status === 'inUse').length} of ${a.inbound.apps.length}`],
     ['External endpoints', String(endpoints.size)],
     [
       'Edges with no owner established',
@@ -131,6 +135,23 @@ function coverageSection(a: AnatomyArtifact): string {
           )
           .join('')}</tbody></table>`;
 
+  // Inbound's own limits, stated once here so View B's drawing can stay a drawing.
+  const ib = a.inbound;
+  const appsRefused = c.unavailable.some((u) => u.scope === 'inbound.connectedApps');
+  const inboundLines = [
+    `Inbound apps: ${appsRefused ? 'Connected Apps not read' : `${ib.apps.filter((x) => x.configured).length} configured`}, ` +
+      `${ib.apps.filter((x) => x.status === 'inUse').length} in use (90 days)`,
+    `External Client Apps: ${ib.externalClientApps === null ? 'not read' : ib.externalClientApps}`,
+    `Other API logins not drawn: ${ib.otherApiLogins}`,
+    'Which APIs inbound callers use needs Event Monitoring, not read',
+    ...(ib.tokenVisibility === 'partial'
+      ? ['OAuth tokens may be filtered to this user’s own: apps with no visible evidence are marked unverified']
+      : []),
+  ];
+  const inbound = `<h3 style="font-size:15px;margin-top:22px">Inbound callers</h3><ul>${inboundLines
+    .map((l) => `<li>${esc(l)}</li>`)
+    .join('')}</ul>`;
+
   const notes =
     c.notes.length === 0
       ? ''
@@ -148,6 +169,7 @@ number is either a count of records read or it is marked as unavailable below.</
 <strong>failed</strong> means the read was attempted and refused or errored. A band or tile
 carrying either is not a measured zero.</p>
 ${unavailable}
+${inbound}
 ${notes}`;
 }
 

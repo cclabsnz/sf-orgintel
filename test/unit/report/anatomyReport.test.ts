@@ -9,6 +9,7 @@ const artifact = (over: Partial<AnatomyArtifact> = {}): AnatomyArtifact => ({
   provenance: { generatedAt: '2026-08-12T00:00:00Z', orgId: '00Dxx0000000000EAA', toolVersion: '0.1.0', apiVersion: '62.0' },
   products: [],
   personas: [],
+  inbound: { apps: [], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
   channels: [],
   capabilities: {
     apexClasses: 0, apexTriggers: 0, flows: 0, lwc: 0, aura: 0,
@@ -147,5 +148,36 @@ describe('renderAnatomyHtml', () => {
 
   it('is byte-identical for the same artifact', () => {
     expect(render()).toBe(render());
+  });
+
+  it('draws View B after View A', () => {
+    const html = render();
+    expect(html.indexOf('What this org talks to')).toBeGreaterThan(html.indexOf('What is in this org'));
+  });
+
+  it('keeps coverage above both drawings', () => {
+    const html = render();
+    const cov = html.indexOf('Coverage and limits');
+    expect(cov).toBeLessThan(html.indexOf('What is in this org'));
+    expect(cov).toBeLessThan(html.indexOf('What this org talks to'));
+  });
+
+  it('states the inbound coverage lines', () => {
+    const html = render({ inbound: { apps: [], externalClientApps: 2, otherApiLogins: 35, tokenVisibility: 'all' } });
+    expect(html).toContain('Inbound apps: 0 configured, 0 in use (90 days)');
+    expect(html).toContain('External Client Apps: 2');
+    expect(html).toContain('Other API logins not drawn: 35');
+    expect(html).toContain('Which APIs inbound callers use needs Event Monitoring, not read');
+  });
+
+  it('says Connected Apps were not read rather than counting zero', () => {
+    const html = render({
+      coverage: {
+        apexBodiesScanned: 0, apexBodiesUnreadable: 0, omniElementsScanned: 0,
+        omniProceduresWithIntegrationElements: 0, omniElementsSkippedSuperseded: 0,
+        prefixesUnresolved: [], notes: [], unavailable: [{ scope: 'inbound.connectedApps', reason: 'failed', detail: 'x' }],
+      },
+    });
+    expect(html).toContain('Inbound apps: Connected Apps not read, 0 in use (90 days)');
   });
 });

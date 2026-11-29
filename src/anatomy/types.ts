@@ -90,6 +90,42 @@ export interface IntegrationEdge {
   attribution: Attribution;
 }
 
+/**
+ * What a Connected App's evidence says about it. `unverified` is not a softer `configuredOnly`:
+ * it means the run could not see enough to tell, because the user sees only part of the tokens
+ * or the token read was refused. "No token" is evidence of disuse only when every token is visible.
+ */
+export type InboundStatus = 'inUse' | 'configuredOnly' | 'unverified';
+
+/** A system calling into the org over OAuth, under the name the org holds for it. */
+export interface InboundApp {
+  name: string;
+  /** Exact match to a `ConnectedApplication.Name`. False for an app seen only in tokens or logins. */
+  configured: boolean;
+  /** Null when `OauthToken` was not read. */
+  tokens: number | null;
+  /** Summed `OauthToken.UseCount`: lifetime, not windowed. Null when `OauthToken` was not read. */
+  lifetimeUses: number | null;
+  /** Latest `OauthToken.LastUsedDate`, as YYYY-MM-DD. */
+  lastUsed: string | null;
+  /** OAuth (`Remote Access 2.0`) logins in the last 90 days. */
+  logins90d: number;
+  /** Product key, by the app name's first word. */
+  product: string | null;
+  status: InboundStatus;
+}
+
+export interface Inbound {
+  /** Sorted by logins90d, then lifetimeUses, both descending, then name. */
+  apps: InboundApp[];
+  /** Null when not read. */
+  externalClientApps: number | null;
+  /** `Other Apex API` logins: counted, never drawn, since they name no application. */
+  otherApiLogins: number;
+  /** Whether this user sees every user's tokens. Not an `Unavailable` reason: sf-core types those for the fragment. */
+  tokenVisibility: 'all' | 'partial';
+}
+
 /** Why a piece of the artifact is absent. `deferred` means this phase never gathers it; `failed` means a read was attempted and refused or errored. */
 export type UnavailableReason = 'deferred' | 'failed';
 
@@ -138,6 +174,7 @@ export interface AnatomyArtifact {
   capabilities: Capabilities;
   identity: Identity;
   edges: IntegrationEdge[];
+  inbound: Inbound;
   coverage: AnatomyCoverage;
 }
 

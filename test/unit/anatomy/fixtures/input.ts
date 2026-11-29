@@ -117,6 +117,8 @@ function ctx() {
           { SelectedEntity: 'Acme_Config__ChangeEvent' },
           { SelectedEntity: 'AccountChangeEvent' },
         ] },
+      // -- inbound.ts --
+      { test: (s) => s === 'SELECT COUNT(Id) FROM ExternalClientApplication', records: [{ expr0: 1 }] },
     ]),
     soql: mockSoql([
       // -- products.ts --
@@ -168,6 +170,19 @@ function ctx() {
           "OmniProcess.OmniProcessType = 'Integration Procedure' AND OmniProcess.IsActive != true " +
           "AND Type IN ('REST Action', 'Remote Action', 'Integration Procedure Action')",
         records: [{ expr0: 3 }] },
+      // -- inbound.ts -- Synthetic callers: one product-prefixed app in use by a recent token, one
+      // configured app whose only token is years old, and one token whose app is not configured.
+      { test: (s) => s === 'SELECT Name FROM ConnectedApplication ORDER BY Name',
+        records: [{ Name: 'ACME Cloudhub' }, { Name: 'Example Monitor' }, { Name: 'Old Siem' }] },
+      { test: (s) => s === 'SELECT AppName, UseCount, LastUsedDate FROM OauthToken ORDER BY AppName',
+        records: [
+          { AppName: 'ACME Cloudhub', UseCount: 40, LastUsedDate: '2025-12-20T01:00:00.000+0000' },
+          { AppName: 'Example Monitor', UseCount: 900, LastUsedDate: '2025-12-30T01:00:00.000+0000' },
+          { AppName: 'Old Siem', UseCount: 0, LastUsedDate: '2022-07-19T01:00:00.000+0000' },
+          { AppName: 'Zed Sync', UseCount: 3, LastUsedDate: '2025-12-28T01:00:00.000+0000' },
+        ] },
+      { test: (s) => s === 'SELECT PermissionsManageUsers FROM UserPermissionAccess',
+        records: [{ PermissionsManageUsers: true }] },
     ]),
     rest: mockRest([
       { name: 'Account' },

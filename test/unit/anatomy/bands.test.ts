@@ -6,6 +6,7 @@ const artifact = (over: Partial<AnatomyArtifact> = {}): AnatomyArtifact => ({
   provenance: { generatedAt: '2026-08-12T00:00:00Z', orgId: '00Dxx0000000000EAA', toolVersion: '0.1.0', apiVersion: '62.0' },
   products: [],
   personas: [],
+  inbound: { apps: [], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
   channels: [],
   capabilities: {
     apexClasses: 0, apexTriggers: 0, flows: 0, lwc: 0, aura: 0,

@@ -14,6 +14,8 @@ import { collectChannels } from './collectors/channels.js';
 import { collectCapabilities } from './collectors/capabilities.js';
 import { collectIdentity } from './collectors/identity.js';
 import { collectIntegrationEdges } from './collectors/integrationEdges.js';
+import { collectInbound } from './collectors/inbound.js';
+import { classifyInbound } from './inbound.js';
 
 export interface AnatomyProvenance {
   generatedAt: string;
@@ -48,6 +50,7 @@ export async function runAnatomy(
   // The published `Identity` shape only -- `ssoConfigKeys` never joins it. Threaded to the
   // fragment separately below.
   const identity: Identity = { ssoConfigs, loginsByType };
+  const rawInbound = await collectInbound(ctx, notes, unavailable);
   const evidence = await collectIntegrationEdges(ctx, notes, unavailable);
 
   // Component names for the registry: every org-authored Apex class and Flow, the population
@@ -71,6 +74,11 @@ export async function runAnatomy(
       a.attribution.localeCompare(b.attribution),
   );
 
+  // Classified against the run's own start time, the same instant the provenance records, so the
+  // 90-day window and the report's "generated" line can never disagree about when "now" was.
+  const loginsRead = !unavailable.some((u) => u.scope === 'identity.loginsByType');
+  const inbound = classifyInbound(rawInbound, loginsByType, registry, provenance.generatedAt, loginsRead);
+
   const artifact: AnatomyArtifact = {
     version: 2,
     provenance,
@@ -80,6 +88,7 @@ export async function runAnatomy(
     capabilities,
     identity,
     edges,
+    inbound,
     coverage: {
       apexBodiesScanned: evidence.apexBodiesScanned,
       apexBodiesUnreadable: evidence.apexBodiesUnreadable,

@@ -12,6 +12,29 @@ canonical published note and carries the provenance attestation and CycloneDX SB
 
 Nothing yet.
 
+## [3.1.0] — 2026-11-29
+
+`intel anatomy --html` now draws what an org talks to, in both directions. A minor: the anatomy
+artifact gains an additive `inbound` section and `anatomy-fragment.json` is unchanged.
+
+### Added
+
+- **View B, the integration map**, in `intel anatomy --html`: inbound callers, products and the
+  org, and outbound destinations, each connection marked in use or configured only. On a real
+  production org it drew the two product-owned inbound callers level with their products, and
+  listed the long-dormant token holders apart from the apps in daily use. Nothing is capped, and
+  calls that name no destination are listed instead of dropped.
+- **Inbound callers in the anatomy artifact** (`inbound`, additive; `version` stays 2): Connected
+  Apps, OAuth token counts and last use, and 90-day OAuth logins per app, joined by exact name.
+  Logins and tokens are independent evidence: a JWT bearer or client-credentials caller can log in
+  thousands of times and hold no token at all.
+
+### Security
+
+- **`@salesforce/core` raised to `^9.6.0`**, which resolves the high-severity `undici` (TLS
+  certificate validation bypass, TLS renegotiation denial of service) and `zod` advisories that
+  reached this package through it.
+
 ## [3.0.0] — 2026-10-12
 
 `intel anatomy` now maps an org's integrations. On a real Health Cloud sandbox,
@@ -478,7 +501,8 @@ Apex, with a branded HTML report behind `--html`.
 publishing was configured for this package. Every release from `0.2.0` onward carries one
 automatically. See [SECURITY.md](SECURITY.md).
 
-[Unreleased]: https://github.com/cclabsnz/sf-orgintel/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/cclabsnz/sf-orgintel/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/cclabsnz/sf-orgintel/releases/tag/v3.1.0
 [3.0.0]: https://github.com/cclabsnz/sf-orgintel/releases/tag/v3.0.0
 [2.0.0]: https://github.com/cclabsnz/sf-orgintel/releases/tag/v2.0.0
 [1.0.0]: https://github.com/cclabsnz/sf-orgintel/releases/tag/v1.0.0

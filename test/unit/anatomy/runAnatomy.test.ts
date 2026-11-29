@@ -1,5 +1,6 @@
 import { mockSoql, mockTooling, mockRest } from '../helpers/mocks.js';
 import { runAnatomy } from '../../../src/anatomy/runAnatomy.js';
+import { artifacts } from './fixtures/input.js';
 import { buildBands } from '../../../src/anatomy/view/bands.js';
 
 const emptyCtx = (): any => ({
@@ -159,5 +160,19 @@ describe('runAnatomy', () => {
     expect(marked?.reason).toBe('failed');
     // The artifact already said so; the point is that the fragment now says so too.
     expect(artifact.coverage.unavailable.some((u) => u.scope === 'capabilities.flows')).toBe(true);
+  });
+});
+
+describe('runAnatomy inbound', () => {
+  it('populates inbound from the fixture', async () => {
+    const a = await artifacts();
+    expect(a.inbound.apps.map((x) => [x.name, x.status, x.product, x.configured])).toEqual([
+      ['Example Monitor', 'inUse', null, true],
+      ['ACME Cloudhub', 'inUse', 'ACME', true],
+      ['Zed Sync', 'inUse', null, false],
+      ['Old Siem', 'configuredOnly', null, true],
+    ]);
+    expect(a.inbound.externalClientApps).toBe(1);
+    expect(a.inbound.tokenVisibility).toBe('all');
   });
 });

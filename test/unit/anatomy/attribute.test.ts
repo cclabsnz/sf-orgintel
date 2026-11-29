@@ -1,5 +1,5 @@
 // test/unit/anatomy/attribute.test.ts
-import { addEndpointOnlyEdges, attributeEdges, resolveChains } from '../../../src/anatomy/attribute.js';
+import { addEndpointOnlyEdges, attributeEdges, productForAppName, resolveChains } from '../../../src/anatomy/attribute.js';
 import type { IntegrationEdge, PrefixRegistry } from '../../../src/anatomy/types.js';
 
 const registry = (pairs: Array<[string, string]>): PrefixRegistry => ({
@@ -216,5 +216,24 @@ describe('addEndpointOnlyEdges', () => {
     });
     const out = addEndpointOnlyEdges([existing], [], ['Legacy_Site']);
     expect(out).toEqual([existing]);
+  });
+});
+
+describe('productForAppName', () => {
+  const reg = registry([['ACME', 'ACME']]);
+
+  it('matches a prefix that is the whole first word, whatever separates it', () => {
+    expect(productForAppName('ACME Cloudhub', reg)).toBe('ACME');
+    expect(productForAppName('acme_fhir', reg)).toBe('ACME');
+    expect(productForAppName('ACME-Sync', reg)).toBe('ACME');
+  });
+
+  it('does not match a prefix that only starts the first word', () => {
+    // Outbound's bare startsWith would put this vendor tool on ACME's row.
+    expect(productForAppName('Acmeware Monitor', reg)).toBeNull();
+  });
+
+  it('returns null for an app no product prefix names', () => {
+    expect(productForAppName('Example Monitor', reg)).toBeNull();
   });
 });

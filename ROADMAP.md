@@ -26,9 +26,15 @@ Current published version: **3.0.0**. Everything on `main` is released; see
 
 ## Next
 
-- **View B, the integration map.** Blocked on an unresolved design question rather than on
-  effort: six distinguishable product colours are needed inside the Bench Instrument palette
-  without touching cadmium, which `DESIGN_BRIEF.md` reserves for selection only.
+- **Inbound in the graph fragment.** View B's inbound side lives only in the report and the
+  artifact. Carrying it into `anatomy-fragment.json` means contributing to `connectedApp` nodes
+  `sf-orgviz` owns, which needs OAuth and login display names to match `ConnectedApplication.Name`
+  exactly; on a real org three app names differed only by case and wording.
+- **Salesforce's own pre-installed Connected Apps read as dormant callers.** Mobile apps, Chatter
+  and admin tools the platform installs show under "configured only" beside real integrations. They
+  need a platform signal that separates them, not a list of names.
+- **External Client Apps are not counted.** `ExternalClientApplication` is not queryable through
+  Tooling at the pinned API version 62.0.
 - **Close the remaining artifact overstatements.** `capabilities.changeDataCapture` has been
   corrected to mean enabled rather than supported; the same scrutiny has not yet been applied
   to every other capability count.
