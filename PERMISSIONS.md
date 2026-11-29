@@ -36,6 +36,14 @@ Adds `ApexClass` (`Body`, `SymbolTable`) and `Flow.Metadata` per active flow ver
 This is the command most sensitive to permissions: without Apex or Flow read the graph is built
 from whatever remains, and every gap is reported in `notes`.
 
+**`sf intel anatomy`, inbound callers:** who calls into the org over OAuth.
+Adds `ConnectedApplication`, `ExternalClientApplication` (Tooling, count only), `OauthToken`
+(`AppName`, `UseCount`, `LastUsedDate`) and `UserPermissionAccess`, alongside the `LoginHistory`
+counts anatomy already reads. **Manage Users** is what lets `OauthToken` return every user's
+tokens: without it the platform returns only the running user's, with no error. The run checks
+`UserPermissionAccess.PermissionsManageUsers` and, when it is false or unreadable, marks every app
+it cannot see evidence for as *unverified* rather than calling it unused.
+
 ## What it never needs
 
 - **No write permission of any kind**: not Modify All Data, not Customize Application for

@@ -217,6 +217,53 @@
       "attribution": "unattributed"
     }
   ],
+  "inbound": {
+    "apps": [
+      {
+        "name": "Example Monitor",
+        "configured": true,
+        "tokens": 1,
+        "lifetimeUses": 900,
+        "lastUsed": "2025-12-30",
+        "logins90d": 0,
+        "product": null,
+        "status": "inUse"
+      },
+      {
+        "name": "ACME Cloudhub",
+        "configured": true,
+        "tokens": 1,
+        "lifetimeUses": 40,
+        "lastUsed": "2025-12-20",
+        "logins90d": 0,
+        "product": "ACME",
+        "status": "inUse"
+      },
+      {
+        "name": "Zed Sync",
+        "configured": false,
+        "tokens": 1,
+        "lifetimeUses": 3,
+        "lastUsed": "2025-12-28",
+        "logins90d": 0,
+        "product": null,
+        "status": "inUse"
+      },
+      {
+        "name": "Old Siem",
+        "configured": true,
+        "tokens": 1,
+        "lifetimeUses": 0,
+        "lastUsed": "2022-07-19",
+        "logins90d": 0,
+        "product": null,
+        "status": "configuredOnly"
+      }
+    ],
+    "externalClientApps": 1,
+    "otherApiLogins": 0,
+    "tokenVisibility": "all"
+  },
   "coverage": {
     "apexBodiesScanned": 5,
     "apexBodiesUnreadable": 1,

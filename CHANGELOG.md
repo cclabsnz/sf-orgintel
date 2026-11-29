@@ -10,7 +10,17 @@ canonical published note and carries the provenance attestation and CycloneDX SB
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **View B, the integration map**, in `intel anatomy --html`: inbound callers, products and the
+  org, and outbound destinations, each connection marked in use or configured only. On a real
+  production org it drew the two product-owned inbound callers level with their products, and
+  listed the long-dormant token holders apart from the apps in daily use. Nothing is capped, and
+  calls that name no destination are listed instead of dropped.
+- **Inbound callers in the anatomy artifact** (`inbound`, additive; `version` stays 2): Connected
+  Apps, OAuth token counts and last use, and 90-day OAuth logins per app, joined by exact name.
+  Logins and tokens are independent evidence: a JWT bearer or client-credentials caller can log in
+  thousands of times and hold no token at all.
 
 ## [3.0.0] — 2026-10-12
 

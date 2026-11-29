@@ -119,7 +119,7 @@ on what licence, what it integrates with, and how people authenticate.
 
 | Flag | Effect |
 | --- | --- |
-| `--html` | Also render View A, a seven-band layer map of the same artifact |
+| `--html` | Also render View A, a seven-band layer map, and View B, the integration map, from the same artifact |
 | `--output <dir>` | Where to write the IR and report |
 | `--branding <file>` / `--prepared-for <name>` | Report branding |
 | `--refresh` | Ignore cached analysis and recompute |
@@ -136,6 +136,16 @@ unknown owner is reported as exactly that rather than being assigned to a plausi
 were never collected says `not-collected` rather than drawing as empty, and a band with tiles
 still declares what it did not gather — the distinction between "there is nothing here" and
 "nobody looked" is never rounded away.
+
+**View B draws what the org talks to, in both directions.** Inbound callers (Connected Apps, by
+OAuth logins in the last 90 days and token use) on the left, products and the org in the middle,
+outbound destinations (Named Credentials and Remote Site Settings) on the right. Every connection
+is marked *in use* or *configured only* by the evidence behind it, and a product that both calls
+out and is called into is marked two-way. Org-wide callers are ordered by use. Calls that name no
+destination are listed under the drawing rather than dropped. Inbound reads
+`ConnectedApplication`, `ExternalClientApplication`, `OauthToken` and `UserPermissionAccess`; a
+user without **Manage Users** sees only their own tokens, so apps with no visible evidence are
+marked *unverified* rather than unused (see [PERMISSIONS.md](PERMISSIONS.md)).
 
 ## Caching
 

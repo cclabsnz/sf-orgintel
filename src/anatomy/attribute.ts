@@ -105,6 +105,16 @@ function productFor(name: string, registry: PrefixRegistry): string | null {
 }
 
 /**
+ * The product an inbound app belongs to, by its name's first word. A whole-word match, unlike
+ * `productFor`: a Connected App name is free display text, where a bare `startsWith` would put
+ * any vendor tool whose name happens to begin with a product's letters on that product's row.
+ */
+export function productForAppName(name: string, registry: PrefixRegistry): string | null {
+  const first = name.trim().split(/[\s_-]+/)[0]?.toUpperCase() ?? '';
+  return registry.byPrefix.get(first) ?? null;
+}
+
+/**
  * Attach an owner where one can be established. Hops are tried in order, so the consuming
  * artifact wins over the shared plumbing it calls. Never guesses: an edge with no resolvable
  * hop stays `unattributed` regardless of how firmly it was detected.
