@@ -112,7 +112,7 @@ describe('collectIntegrationEdges', () => {
             { Id: '01p2', Name: 'AcmeBroken', Body: null },
           ] },
           { test: (s) => { seen.push(s); return s.includes('FROM NamedCredential'); }, records: [
-            { DeveloperName: 'ACME_OG', MasterLabel: 'Acme order gateway', Description: null, Endpoint: 'https://acme-og.cloudhub.io' },
+            { DeveloperName: 'ACME_OG', MasterLabel: 'Acme order gateway', Endpoint: 'https://acme-og.cloudhub.io' },
             { DeveloperName: 'ZED_Files' },
           ] },
           { test: (s) => { seen.push(s); return s.includes('FROM RemoteProxy'); }, records: [
@@ -124,7 +124,7 @@ describe('collectIntegrationEdges', () => {
       [],
       [],
     );
-    expect(seen).toContain('SELECT DeveloperName, MasterLabel, Description, Endpoint FROM NamedCredential ORDER BY DeveloperName');
+    expect(seen).toContain('SELECT DeveloperName, MasterLabel, Endpoint FROM NamedCredential ORDER BY DeveloperName');
     expect(seen).toContain('SELECT SiteName, Description, EndpointUrl FROM RemoteProxy ORDER BY SiteName');
     expect(out.namedCredentials).toEqual(['ACME_OG', 'ZED_Files']);
     expect(out.namedCredentialDetails).toEqual([
@@ -137,6 +137,25 @@ describe('collectIntegrationEdges', () => {
     ]);
     expect(out.apexBodies.get('AcmeOrderService')).toBe('public class AcmeOrderService { }');
     expect(out.apexBodies.has('AcmeBroken')).toBe(false);
+  });
+
+  it('still reads credential names when the label and endpoint read is refused', async () => {
+    const notes: string[] = [];
+    const unavailable: Unavailable[] = [];
+    const out = await collectIntegrationEdges(
+      mockIntelContext({ tooling: mockTooling([
+          { test: (s) => s.includes('MasterLabel'), error: new Error("No such column 'MasterLabel'") },
+          { test: (s) => s === 'SELECT DeveloperName FROM NamedCredential ORDER BY DeveloperName', records: [{ DeveloperName: 'ACME_OG' }] },
+          { test: () => true, records: [] },
+        ]),
+        soql: mockSoql([{ test: () => true, records: [] }]) }),
+      notes,
+      unavailable,
+    );
+    expect(out.namedCredentials).toEqual(['ACME_OG']);
+    expect(out.namedCredentialDetails).toEqual([{ name: 'ACME_OG', label: null, description: null, endpoint: null }]);
+    expect(unavailable.map((u) => u.scope)).not.toContain('edges.namedCredentials');
+    expect(notes.join(' ')).toContain('labels and endpoints');
   });
 
   it('records a note rather than throwing when NamedCredential or RemoteProxy cannot be read', async () => {

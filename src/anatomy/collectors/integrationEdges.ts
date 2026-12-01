@@ -49,6 +49,7 @@ export interface IntegrationEdgeInput {
 export interface NamedCredentialDetail {
   name: string;
   label: string | null;
+  /** Always null: the platform's NamedCredential has no Description column. Kept for the context's shape. */
   description: string | null;
   endpoint: string | null;
 }
@@ -169,20 +170,35 @@ export async function collectIntegrationEdges(
   // NamedCredential and RemoteProxy are Tooling-only objects, same as the counts in
   // collectCapabilities. Read here (not there) because these need the names, not a count, to
   // find endpoints that exist but that no other edge already reaches.
+  // NamedCredential has no Description column, so its label is the plain-language source. The
+  // label and endpoint read is the extra; the names are what `endpointOnly` detection stands on.
+  // If the wider read is refused, the names are read on their own rather than lost with it.
   let namedCredentialDetails: NamedCredentialDetail[] = [];
+  const named = <T extends { DeveloperName?: string }>(r: T): r is T & { DeveloperName: string } =>
+    typeof r.DeveloperName === 'string' && r.DeveloperName.length > 0;
   try {
-    const rows = await ctx.tooling.query<{ DeveloperName?: string; MasterLabel?: string; Description?: string; Endpoint?: string }>(
-      'SELECT DeveloperName, MasterLabel, Description, Endpoint FROM NamedCredential ORDER BY DeveloperName',
+    const rows = await ctx.tooling.query<{ DeveloperName?: string; MasterLabel?: string; Endpoint?: string }>(
+      'SELECT DeveloperName, MasterLabel, Endpoint FROM NamedCredential ORDER BY DeveloperName',
     );
     namedCredentialDetails = rows
-      .filter((r): r is typeof r & { DeveloperName: string } => typeof r.DeveloperName === 'string' && r.DeveloperName.length > 0)
-      .map((r) => ({ name: r.DeveloperName, label: text(r.MasterLabel), description: text(r.Description), endpoint: text(r.Endpoint) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  } catch (e) {
-    const detail = `Named credentials could not be read: ${e instanceof Error ? e.message : String(e)}`;
-    notes.push(detail);
-    unavailable.push({ scope: 'edges.namedCredentials', reason: 'failed', detail });
+      .filter(named)
+      .map((r) => ({ name: r.DeveloperName, label: text(r.MasterLabel), description: null, endpoint: text(r.Endpoint) }));
+  } catch (wide) {
+    try {
+      const rows = await ctx.tooling.query<{ DeveloperName?: string }>(
+        'SELECT DeveloperName FROM NamedCredential ORDER BY DeveloperName',
+      );
+      namedCredentialDetails = rows.filter(named).map((r) => ({ name: r.DeveloperName, label: null, description: null, endpoint: null }));
+      notes.push(
+        `Named credential labels and endpoints could not be read, names only: ${wide instanceof Error ? wide.message : String(wide)}`,
+      );
+    } catch (e) {
+      const detail = `Named credentials could not be read: ${e instanceof Error ? e.message : String(e)}`;
+      notes.push(detail);
+      unavailable.push({ scope: 'edges.namedCredentials', reason: 'failed', detail });
+    }
   }
+  namedCredentialDetails.sort((a, b) => a.name.localeCompare(b.name));
   const namedCredentials = namedCredentialDetails.map((d) => d.name);
 
   let remoteProxyDetails: RemoteProxyDetail[] = [];

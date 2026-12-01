@@ -92,11 +92,11 @@ function ctx() {
         ] },
       { test: (s) => s === 'SELECT COUNT(Id) FROM ApexClass WHERE NamespacePrefix != null',
         records: [{ expr0: 2 }] },
-      { test: (s) => s === 'SELECT DeveloperName, MasterLabel, Description, Endpoint FROM NamedCredential ORDER BY DeveloperName',
+      { test: (s) => s === 'SELECT DeveloperName, MasterLabel, Endpoint FROM NamedCredential ORDER BY DeveloperName',
         records: [
-          { DeveloperName: 'Acme_ERP_Cred', MasterLabel: 'Acme ERP gateway', Description: null,
+          { DeveloperName: 'Acme_ERP_Cred', MasterLabel: 'Acme ERP gateway',
             Endpoint: 'https://acme-erp.cloudhub.io/api' },
-          { DeveloperName: 'Legacy_SFTP_Cred', MasterLabel: 'Legacy_SFTP_Cred', Description: null, Endpoint: null },
+          { DeveloperName: 'Legacy_SFTP_Cred', MasterLabel: 'Legacy_SFTP_Cred', Endpoint: null },
         ] },
       { test: (s) => s === 'SELECT SiteName, Description, EndpointUrl FROM RemoteProxy ORDER BY SiteName',
         records: [
@@ -105,7 +105,7 @@ function ctx() {
           { SiteName: 'Old_Partner_Site', Description: null, EndpointUrl: 'https://old.partner.example.com' },
         ] },
       // -- objectLabels.ts --
-      { test: (s) => s === 'SELECT QualifiedApiName, Label FROM EntityDefinition',
+      { test: (s) => s === 'SELECT QualifiedApiName, Label FROM EntityDefinition ORDER BY QualifiedApiName LIMIT 2000',
         records: [
           { QualifiedApiName: 'Account', Label: 'Account' },
           { QualifiedApiName: 'Acme_Config__c', Label: 'Acme Config' },
