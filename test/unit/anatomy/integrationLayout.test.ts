@@ -209,6 +209,22 @@ describe('layoutIntegrationMap: readout sources', () => {
     expect(fact(one(true), 'Data')).toBeUndefined();
   });
 
+  it('says data was not read when the Apex behind an in-use call could not be read', () => {
+    const l = layoutIntegrationMap(map([row('org', { outbound: [dest('X', {
+      via: [{ type: 'OmniProcess', name: 'P' }, { type: 'ApexClass', name: 'Namespaced' }] })] })]));
+    expect(fact(box(l.boxes, 'org|out|NamedCredential:X'), 'Data')?.v).toBe('not read');
+  });
+
+  it('counts unverified callers apart from those with no use found', () => {
+    const l = layoutIntegrationMap(map([row('ACME', {
+      inbound: [caller('Idle', { status: 'configuredOnly' }), caller('Unsure', { status: 'unverified' })],
+      outbound: [dest('A')], inUseOut: 1,
+    }), row('org')]));
+    const p = box(l.boxes, 'ACME|p');
+    expect(fact(p, 'Configured, no use found')?.v).toBe('1');
+    expect(fact(p, 'Use could not be checked')?.v).toBe('1');
+  });
+
   it('lists candidate apps when the product could not be matched to one', () => {
     const l = layoutIntegrationMap(map([row('BETA', { candidates: ['Beta One', 'Beta Two'], outbound: [dest('B')] }), row('org')]));
     expect(fact(box(l.boxes, 'BETA|p'), 'Could be')?.v).toBe('Beta One · Beta Two');

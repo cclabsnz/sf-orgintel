@@ -24,18 +24,32 @@ export function registrableDomain(host: string): string | null {
   return lastTwo;
 }
 
-const URL_RE = /\bhttps?:\/\/[^\s<>"')\]]+/gi;
+/** A URL with any scheme. `]` stays inside it, so a bracketed host or path is taken whole. */
+const SCHEME_URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"')]+/gi;
+/** A host written without a scheme: starting `www.`, or followed by a path, query or fragment. */
+const WWW_HOST = /\bwww\.[a-z0-9.-]+\.[a-z]{2,}(?:[/?#][^\s<>"')]*)?/gi;
+const HOST_WITH_PATH = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}[/?#][^\s<>"')]*/gi;
+/** A bare host with a subdomain. A plain `example.org` already is its registrable domain. */
+const BARE_SUBDOMAIN = /\b(?:[a-z0-9-]+\.){2,}[a-z]{2,}\b/gi;
 
-/** Every URL in `text` replaced by its registrable domain, or removed when it has none. */
+const hostOnly = (m: string): string => registrableDomain(m.split(/[/?#]/)[0]) ?? '';
+
+/**
+ * Every URL or host in `text` replaced by its registrable domain, or removed when it has none.
+ * Descriptions are free text, so a link can be written with any scheme or none at all.
+ */
 export function replaceUrls(text: string): string {
   return text
-    .replace(URL_RE, (m) => {
+    .replace(SCHEME_URL, (m) => {
       try {
         return registrableDomain(new URL(m).hostname) ?? '';
       } catch {
         return '';
       }
     })
+    .replace(WWW_HOST, hostOnly)
+    .replace(HOST_WITH_PATH, hostOnly)
+    .replace(BARE_SUBDOMAIN, hostOnly)
     .replace(/ {2,}/g, ' ');
 }
 

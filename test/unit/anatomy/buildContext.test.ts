@@ -50,6 +50,14 @@ describe('buildContext: products', () => {
     expect(c.products.BETA).toEqual({ plain: null, candidates: ['BETA_Three', 'Beta One', 'Beta Two'] });
   });
 
+  it('cleans candidate labels like every other org text', () => {
+    const c = buildContext(inputs({
+      products: [product('BETA')],
+      appDetails: [app('BETA_One', 'Visit https://x.acme.org/y'), app('BETA_Two', 'Beta Two')],
+    }));
+    expect(c.products.BETA.candidates).toEqual(['Beta Two', 'Visit acme.org']);
+  });
+
   it('does not repeat a label that only restates the key', () => {
     const c = buildContext(inputs({ products: [product('ACME')], appDetails: [app('ACME', 'Acme')] }));
     expect(c.products.ACME.plain).toBeNull();

@@ -181,8 +181,9 @@ function destinationFacts(c: OutboundCell, m: IntegrationMap): ReadoutFact[] {
     if (c.data && c.data.objects.length > 0) {
       facts.push({ k: 'Data', v: `${verbs(c.data, Infinity)} (approximate)`, source: `derived from Apex: ${c.data.fromClasses.join(', ')}` });
     } else if (c.data) {
-      facts.push({ k: 'Data', v: 'no objects found (approximate)', source: `derived from Apex: ${c.data.fromClasses.join(', ') || 'no readable class'}` });
-    } else if (!m.dataRead) {
+      facts.push({ k: 'Data', v: 'no objects found (approximate)', source: `derived from Apex: ${c.data.fromClasses.join(', ')}` });
+    } else if (!m.dataRead || c.via.some((h) => h.type === 'ApexClass')) {
+      // Either the reads behind data failed, or the chain names Apex that could not be read.
       facts.push({ k: 'Data', v: 'not read', source: null });
     }
   }
@@ -348,7 +349,10 @@ function productBox(r: MapRow): Omit<LBox, 'x' | 'y' | 'w' | 'h' | 'row'> {
   if (r.candidates.length > 1) facts.push({ k: 'Could be', v: r.candidates.join(' · '), source: 'apps whose name matches the product' });
   facts.push({ k: 'Callers in use', v: fmt(r.inUseIn), source: null });
   facts.push({ k: 'Destinations in use', v: fmt(r.inUseOut), source: null });
-  facts.push({ k: 'Configured, no use found', v: fmt(r.inbound.length + r.salesforceApps.length + r.outbound.length - r.inUseIn - r.inUseOut), source: null });
+  const all = [...r.inbound, ...r.salesforceApps, ...r.outbound];
+  facts.push({ k: 'Configured, no use found', v: fmt(all.filter((c) => c.status === 'configuredOnly').length), source: null });
+  const unchecked = all.filter((c) => c.status === 'unverified').length;
+  if (unchecked > 0) facts.push({ k: 'Use could not be checked', v: fmt(unchecked), source: null });
   if (r.unresolved.length > 0) facts.push({ k: 'Calls with no destination named', v: fmt(r.unresolved.length), source: null });
   if (r.twoWay) facts.push({ k: 'Both directions', v: 'Called into and calls out. Not a claim that both are one system.', source: null });
   return {

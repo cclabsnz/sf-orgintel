@@ -18,12 +18,16 @@ export function directCalls(self: string, body: string, classNames: ReadonlySet<
   return [...out].sort();
 }
 
-/** Union of objects touched by `classes` and the classes they call directly (one hop). */
+/**
+ * Union of objects touched by `classes` and the classes they call directly (one hop). Null when
+ * none of `classes` could be read (namespaced, unreadable, or not found): that is "not read",
+ * never "touches nothing".
+ */
 export function objectsFor(
   classes: readonly string[],
   bodies: ReadonlyMap<string, string>,
   labels: ReadonlyMap<string, string>,
-): EdgeData {
+): EdgeData | null {
   const names = new Set(bodies.keys());
   const read = new Set<string>();
   for (const c of classes) {
@@ -32,6 +36,7 @@ export function objectsFor(
     read.add(c);
     for (const callee of directCalls(c, body, names)) read.add(callee);
   }
+  if (read.size === 0) return null;
 
   const known = new Set(labels.keys());
   const touched = new Map<string, EdgeObject>();

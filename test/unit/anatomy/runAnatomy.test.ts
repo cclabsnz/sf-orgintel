@@ -234,5 +234,7 @@ describe('runAnatomy integration context', () => {
     expect(a.edges.length).toBeGreaterThan(0);
     for (const e of a.edges) expect(e.data).toBeNull();
     expect(a.coverage.unavailable.map((u) => u.scope)).toContain('context.objectLabels');
+    const { fragment } = await runAnatomy(ctx, prov);
+    expect(JSON.stringify(fragment)).not.toContain('context.objectLabels');
   });
 });

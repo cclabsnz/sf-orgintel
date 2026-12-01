@@ -142,7 +142,9 @@ export async function runAnatomy(
     // from the raw `unavailable` array, for the same reason every other field here comes from
     // `artifact`: one set of values, rendered twice. Without this a refused capability count
     // reaches `org.root` as an unmarked `0` that a consumer cannot tell from a measured one.
-    unavailable: artifact.coverage.unavailable,
+    // Context reads feed only the artifact and the report, so their refusals stay out of the
+    // fragment too: a read whose output never reaches the fragment has nothing to mark absent there.
+    unavailable: artifact.coverage.unavailable.filter((u) => !u.scope.startsWith('context.')),
     capturedAt: provenance.generatedAt,
     orgId: provenance.orgId,
   });

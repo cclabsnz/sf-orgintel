@@ -36,7 +36,7 @@ function productContext(p: Product, apps: readonly AppDetail[] | null): ProductC
   const exact = apps.find((a) => a.developerName.toUpperCase() === p.key || (a.label !== null && sameName(a.label, p.key)));
   const pick = exact ?? (matching.length === 1 ? matching[0] : undefined);
   if (pick) return { plain: plainFor(p.key, pick.label, pick.description), candidates: [] };
-  return { plain: null, candidates: matching.map((a) => a.label ?? a.developerName).sort() };
+  return { plain: null, candidates: matching.map((a) => cleanDescription(a.label) ?? a.developerName).sort() };
 }
 
 /** The host of an endpoint, when it is a URL. A `callout:` reference or blank names no host. */

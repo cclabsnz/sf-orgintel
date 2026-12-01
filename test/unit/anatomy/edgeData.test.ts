@@ -36,18 +36,18 @@ describe('objectsFor', () => {
   });
 
   it('stops one call deep', () => {
-    const d = objectsFor(['AcmeConnector'], BODIES, LABELS);
+    const d = objectsFor(['AcmeConnector'], BODIES, LABELS)!;
     expect(d.objects.map((o) => o.name)).not.toContain('Zed__c');
     expect(d.fromClasses).not.toContain('AcmeDeep');
   });
 
-  it('skips a class with no body without throwing', () => {
-    expect(objectsFor(['Missing'], BODIES, LABELS)).toEqual({ objects: [], fromClasses: [], approximate: true });
+  it('returns null rather than "no objects" when no class in the chain could be read', () => {
+    expect(objectsFor(['Missing'], BODIES, LABELS)).toBeNull();
   });
 
   it('never returns a name that is not a known object', () => {
     const bodies = new Map([['A', 'public class A { void r(){ [SELECT Id FROM Unknown_Thing__c]; } }']]);
-    expect(objectsFor(['A'], bodies, LABELS).objects).toEqual([]);
+    expect(objectsFor(['A'], bodies, LABELS)!.objects).toEqual([]);
   });
 });
 
