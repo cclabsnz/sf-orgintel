@@ -37,6 +37,19 @@ function text(cls: string, x: number, y: number, s: string, room: number, advanc
   return `<text class="${cls}" x="${r(x)}" y="${r(y)}"${anchor}>${esc(clip(s, room, advance))}</text>`;
 }
 
+/** Words packed greedily into at most two lines of `chars`; the second is cut if it must be. */
+function wrap2(s: string, chars: number): [string, string] {
+  const words = s.split(' ');
+  let first = '';
+  let i = 0;
+  for (; i < words.length; i += 1) {
+    const next = first === '' ? words[i] : `${first} ${words[i]}`;
+    if (next.length > chars && first !== '') break;
+    first = next;
+  }
+  return [first, words.slice(i).join(' ')];
+}
+
 const STATUS_CLASS: Record<string, string> = { inUse: 'use', configuredOnly: 'idle', unverified: 'unver' };
 
 function boxClass(b: LBox): string {
@@ -52,10 +65,15 @@ function renderBox(b: LBox, i: number, label: string | null): string {
   const x = b.x + INSET;
   let body: string;
   if (b.kind === 'product' || b.kind === 'org') {
-    body =
-      text('t pt', x, b.y + 21, b.line1, room, DISPLAY_W) +
-      (b.line2 !== null ? text('t api', x, b.y + 36, b.line2, room, MONO_W) : '') +
-      (b.badge !== null ? text('t badge', x, b.y + (b.line2 !== null ? 50 : 38), b.badge, room, MONO_W) : '');
+    const titles = b.h > G.product ? wrap2(b.line1, G.productChars) : [b.line1];
+    let y = b.y + 21;
+    body = titles.map((t, k) => text('t pt', x, y + 16 * k, t, room, DISPLAY_W)).join('');
+    y += 16 * (titles.length - 1) + 15;
+    if (b.line2 !== null) {
+      body += text('t api', x, y, b.line2, room, MONO_W);
+      y += 14;
+    }
+    if (b.badge !== null) body += text('t badge', x, y, b.badge, room, MONO_W);
   } else {
     const rest = [b.line2 !== null ? { cls: 'api', s: b.line2 } : null, label !== null ? { cls: 'data', s: label } : null]
       .filter((v): v is { cls: string; s: string } => v !== null);
@@ -119,6 +137,9 @@ function renderSvg(layout: MapLayout): string {
   );
 }
 
+/** A readout title that may break after an underscore: API names have no spaces to wrap at. */
+const breakable = (s: string): string => s.replace(/_/g, '_\u200b');
+
 /** JSON for embedding in a `<script>` element: identical to `JSON.stringify` but `<`-safe. */
 function jsonForScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
@@ -138,9 +159,10 @@ const STYLE = `<style>
   --mono:"Martian Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   --body:Switzer,"Helvetica Neue",Arial,sans-serif;
   --disp:"Space Grotesk","Helvetica Neue",Arial,sans-serif;
-  border:2px solid var(--edge);border-radius:5px;background:var(--panel);overflow:hidden;margin:12px 0}
+  border:2px solid var(--edge);border-radius:5px;background:var(--panel);overflow:hidden;
+  width:min(calc(100vw - 32px),1440px);margin:12px 0 12px calc(50% - min(50vw - 16px,720px));box-sizing:border-box}
 .imap-body{display:grid;grid-template-columns:minmax(0,1fr) 280px}
-.imap{background:var(--screen);overflow-x:auto}
+.imap{background:var(--screen);overflow-x:auto;border-right:1px solid var(--edge)}
 .imap svg{display:block;width:100%;min-width:900px;height:auto}
 .imap .col{font:600 9px var(--mono);letter-spacing:.1em;fill:var(--dim)}
 .imap .rule{stroke:var(--edge);stroke-width:1}
@@ -166,20 +188,21 @@ const STYLE = `<style>
 .imap .ln.dashed,.imap-legend .ln.dashed{stroke:var(--g2);stroke-dasharray:4 3}
 .imap .ln.dotted,.imap-legend .ln.dotted{stroke:var(--g2);stroke-dasharray:1.5 2.5}
 .imap .ln.unresolved{stroke:var(--g2);stroke-dasharray:7 2 1 2}
-.imap-readout{position:sticky;top:0;align-self:start;border-left:1px solid var(--edge);padding:16px 18px;max-height:100vh;overflow-y:auto}
+.imap-readout{position:sticky;top:0;align-self:start;padding:16px 18px;max-height:100vh;overflow-y:auto}
 .imap-readout .ro-t{font:700 17px/1.15 var(--disp);margin:0 0 6px;word-break:break-word}
 .imap-readout .ro-k{font:600 9px/1.3 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-top:12px}
 .imap-readout .ro-v{font:500 13px/1.35 var(--body);word-break:break-word}
 .imap-readout .ro-s{font:400 9px/1.3 var(--mono);letter-spacing:.04em;color:var(--dim);margin-top:2px}
 .imap-legend{border-top:1px solid var(--edge);padding:10px 16px;display:flex;flex-wrap:wrap;gap:22px;font:400 10px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .imap-legend svg{display:inline-block;width:40px;height:10px;vertical-align:middle;margin-right:8px}
+.imap-hint{display:none}
 .imap-notes{margin:0;padding:10px 16px;border-bottom:1px solid var(--edge);font:500 13px/1.4 var(--body)}
 @media (prefers-reduced-motion:no-preference){
-  .imap .r{animation:imap-in 260ms var(--snap) both;animation-delay:calc(var(--i)*40ms)}
+  .imap .r{animation:imap-in 260ms var(--snap) backwards;animation-delay:calc(var(--i)*40ms)}
   @keyframes imap-in{from{opacity:0}to{opacity:1}}
 }
 @media (prefers-reduced-motion:reduce){.imap .r,.imap .b rect{transition:none;animation:none}}
-@media (max-width:820px){.imap-body{grid-template-columns:1fr}.imap-readout{position:static;border-left:0;border-top:1px solid var(--edge);max-height:none}}
+@media (max-width:820px){.imap-hint{display:block;margin:0;padding:8px 16px;border-bottom:1px solid var(--edge);font:400 10px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}.imap-body{grid-template-columns:1fr}.imap{border-right:0}.imap-readout{position:static;border-top:1px solid var(--edge);max-height:none}}
 </style>`;
 
 const SCRIPT = `(function(){
@@ -204,6 +227,24 @@ function notes(m: IntegrationMap): string {
   if (!m.loginsRead) said.push('OAuth logins were not read: line weights for callers are not measured.');
   if (!m.dataRead) said.push('The Apex or the object labels were not read, so the data the calls touch was not read.');
   return said.length > 0 ? `<p class="imap-notes">${said.map(esc).join('<br>')}</p>` : '';
+}
+
+/** What the readout says before anything is selected: the whole map in four figures. */
+function summary(m: IntegrationMap): string {
+  const products = m.rows.filter((row) => row.kind === 'product').length;
+  const callers = m.rows.reduce((n, row) => n + row.inUseIn, 0);
+  const destinations = m.rows.reduce((n, row) => n + row.inUseOut, 0);
+  const facts: Array<[string, number]> = [
+    ['Products that integrate', products],
+    ['Callers in use', callers],
+    ['Destinations in use', destinations],
+    ['Calls with no destination named', m.unresolved.length],
+  ];
+  return (
+    `<p class="ro-t">This org</p>` +
+    facts.map(([k, v]) => `<div class="ro-k">${k}</div><div class="ro-v">${v.toLocaleString('en-US')}</div>`).join('') +
+    `<div class="ro-s">Select a box to read its evidence and where each statement came from.</div>`
+  );
 }
 
 function unresolvedTable(m: IntegrationMap): string {
@@ -238,15 +279,16 @@ that integrate sit in the middle, the org last; callers on the left, the systems
 the right. Select a box to read its evidence and where each statement came from.</p>
 ${STYLE}
 <div class="imap-frame">
-${notes(m)}<div class="imap-body">
+${notes(m)}<p class="imap-hint">Scroll sideways for products and destinations →</p>
+<div class="imap-body">
 <div class="imap" id="imap">
 ${renderSvg(layout)}
 </div>
-<div class="imap-readout" id="imap-readout" aria-live="polite"><p class="ro-t">Readout</p><div class="ro-v">Select a box to read its evidence.</div></div>
+<div class="imap-readout" id="imap-readout" aria-live="polite">${summary(m)}</div>
 </div>
 ${LEGEND}
 </div>
-<script type="application/json" id="imap-data">${jsonForScript(layout.boxes.map((b) => b.readout))}</script>
+<script type="application/json" id="imap-data">${jsonForScript(layout.boxes.map((b) => ({ ...b.readout, title: breakable(b.readout.title) })))}</script>
 <script>${SCRIPT}</script>
 ${idle}
 <p class="muted">"In use" outbound means a code path to it was traced, not that traffic was observed. What a call reads and writes is read from its Apex, one call deep, and is approximate.</p>

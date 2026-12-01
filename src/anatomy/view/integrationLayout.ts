@@ -87,12 +87,17 @@ export const GEOMETRY = {
   h2: 38,
   h3: 50,
   product: 58,
+  /** A product whose plain line needs two lines. */
+  productTall: 72,
+  /** Characters of the product face that fit one line of a product box. */
+  productChars: 21,
 } as const;
 
 const MIN_W = 1.5;
 const MAX_W = 9;
 const IDLE_W = 1.25;
-const PER_VERB = 3;
+/** Object names per verb on the canvas; the readout lists them all. */
+const PER_VERB = 2;
 
 const STYLE: Record<Evidence, LineStyle> = { inUse: 'solid', configuredOnly: 'dashed', unverified: 'dotted' };
 const EVIDENCE: Record<Evidence, string> = {
@@ -168,7 +173,10 @@ function destinationFacts(c: OutboundCell, m: IntegrationMap): ReadoutFact[] {
   facts.push({ k: 'Calls traced', v: fmt(c.status === 'inUse' ? c.edges : 0), source: null });
   if (c.startedBy.length > 0) facts.push({ k: 'Started by', v: c.startedBy.join(' · '), source: 'Integration Procedure in the traced chain' });
   const chain = c.via.filter((h) => h.type === 'OmniProcess' || h.type === 'ApexClass').map((h) => h.name);
-  if (chain.length > 0) facts.push({ k: 'Chain', v: chain.join(' › '), source: null });
+  // The chain adds nothing when it is only the procedure already named as the starter.
+  if (chain.length > 0 && !(chain.length === 1 && c.startedBy.includes(chain[0]))) {
+    facts.push({ k: 'Chain', v: chain.join(' › '), source: null });
+  }
   if (c.status === 'inUse') {
     if (c.data && c.data.objects.length > 0) {
       facts.push({ k: 'Data', v: `${verbs(c.data, Infinity)} (approximate)`, source: `derived from Apex: ${c.data.fromClasses.join(', ')}` });
@@ -181,8 +189,15 @@ function destinationFacts(c: OutboundCell, m: IntegrationMap): ReadoutFact[] {
   return facts;
 }
 
+const FOUND: Record<UnresolvedCall['detection'], string> = {
+  remoteActionChain: 'found through a Remote Action',
+  apexCallout: 'found as an Apex callout',
+  namedCredential: 'found in a REST Action',
+  endpointOnly: 'found in configuration',
+};
+
 function unresolvedFacts(u: UnresolvedCall): ReadoutFact {
-  return { k: 'Member', v: `${u.via.map((h) => h.name).join(' › ') || 'no chain'} · ${u.detection}`, source: null };
+  return { k: 'Member', v: `${u.via.map((h) => h.name).join(' › ') || 'no chain'} · ${FOUND[u.detection]}`, source: null };
 }
 
 interface Item {
@@ -373,12 +388,13 @@ export function layoutIntegrationMap(m: IntegrationMap): MapLayout {
   for (const r of m.rows) {
     const left = callerItems(r, m);
     const right = destinationItems(r, m, outMax);
-    const h = Math.max(columnHeight(left), columnHeight(right), G.product) + G.pad * 2;
+    const h = Math.max(columnHeight(left), columnHeight(right), G.productTall) + G.pad * 2;
     const mid = y + h / 2;
     rows.push({ key: r.key, y, h });
 
     const p = productBox(r);
-    const pBox: LBox = { ...p, x: G.pL, y: mid - G.product / 2, w: G.pR - G.pL, h: G.product, row: r.key };
+    const ph = p.line1.length > G.productChars ? G.productTall : G.product;
+    const pBox: LBox = { ...p, x: G.pL, y: mid - ph / 2, w: G.pR - G.pL, h: ph, row: r.key };
 
     stack(left, mid).forEach((top, i) => {
       const it = left[i];

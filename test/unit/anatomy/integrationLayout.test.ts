@@ -69,6 +69,13 @@ describe('layoutIntegrationMap: words on boxes', () => {
   });
 });
 
+describe('layoutIntegrationMap: product boxes', () => {
+  it('grows a product box to give a long plain line two lines', () => {
+    const l = layoutIntegrationMap(map([row('ACME', { plain: plain('Acme Order Capture And Fulfilment'), outbound: [dest('A')] }), row('ZED', { plain: plain('Zed'), outbound: [dest('B')] })]));
+    expect([box(l.boxes, 'ACME|p').h, box(l.boxes, 'ZED|p').h]).toEqual([72, 58]);
+  });
+});
+
 describe('layoutIntegrationMap: folding', () => {
   it('folds idle callers per evidence and idle destinations into one box each, keeping in-use items apart', () => {
     const l = layoutIntegrationMap(map([row('org', {
@@ -101,6 +108,14 @@ describe('layoutIntegrationMap: folding', () => {
     const b = box(l.boxes, 'ACME|out|unres');
     expect([b.kind, b.line1]).toEqual(['unresolved', '1 call · destination not named']);
     expect(l.lines.find((x) => x.to === b.id)?.style).toBe('unresolved');
+  });
+
+  it('says how an unnamed call was found in words, not detection codes', () => {
+    const l = layoutIntegrationMap(map([row('org', {
+      unresolved: [{ caller: null, via: [{ type: 'OmniProcess', name: 'P' }, { type: 'ApexClass', name: 'C' }], detection: 'remoteActionChain' }],
+    })]));
+    const members = box(l.boxes, 'org|out|unres').readout.facts.filter((f) => f.k === 'Member').map((f) => f.v);
+    expect(members).toEqual(['P › C · found through a Remote Action']);
   });
 
   it('lists every folded member in the readout', () => {
@@ -143,10 +158,10 @@ describe('layoutIntegrationMap: lines', () => {
     expect([box(l.boxes, 'org|out|NamedCredential:X').h, box(l.boxes, 'org|out|NamedCredential:Y').h]).toEqual([38, 26]);
   });
 
-  it('shows at most three objects per verb', () => {
+  it('shows at most two objects per verb on the canvas', () => {
     const many = data(...['A', 'B', 'C', 'D', 'E'].map((n): [string, string, boolean, boolean] => [n, n, true, false]));
     const l = layoutIntegrationMap(map([row('org', { outbound: [dest('X', { data: many })] })]));
-    expect(l.lines[0].label).toBe('reads A, B, C +2');
+    expect(l.lines[0].label).toBe('reads A, B +3');
   });
 
   it('labels no configured-only line, and no line without data', () => {
@@ -177,6 +192,14 @@ describe('layoutIntegrationMap: readout sources', () => {
     expect(fact(og, 'Data')?.source).toBe('derived from Apex: AcmeConnector, AcmeHelper');
     expect(fact(box(l.boxes, 'org|out|RemoteProxy:BETA_Feed'), 'What it is')?.source).toBe('from the Remote Site description');
     expect(fact(box(l.boxes, 'org|in|sf'), 'Member')?.source).toBe('from the Salesforce app catalogue');
+  });
+
+  it('shows the chain only when it goes past what starts it', () => {
+    const only = layoutIntegrationMap(map([row('org', { outbound: [dest('X', { via: [{ type: 'OmniProcess', name: 'P' }], startedBy: ['P'] })] })]));
+    expect(fact(box(only.boxes, 'org|out|NamedCredential:X'), 'Chain')).toBeUndefined();
+    const longer = layoutIntegrationMap(map([row('org', { outbound: [dest('X', {
+      via: [{ type: 'OmniProcess', name: 'P' }, { type: 'ApexClass', name: 'C' }], startedBy: ['P'] })] })]));
+    expect(fact(box(longer.boxes, 'org|out|NamedCredential:X'), 'Chain')?.v).toBe('P › C');
   });
 
   it('says data was not read only when it was not', () => {

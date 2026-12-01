@@ -107,6 +107,52 @@ describe('renderIntegrationMap', () => {
     expect(html).toContain("e.key==='Escape'");
   });
 
+  it('breaks out of the report column so destinations are never scrolled away', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toMatch(/\.imap-frame\{[^}]*width:min\(calc\(100vw - 32px\),1440px\)/);
+    expect(html).toMatch(/\.imap-frame\{[^}]*margin:12px 0 12px calc\(50% - min\(50vw - 16px,720px\)\)/);
+  });
+
+  it('wraps a long product line rather than cutting it', () => {
+    const html = renderIntegrationMap(map([
+      { key: 'ACME', kind: 'product', inbound: [], outbound: [out('A')], twoWay: false, ...extras,
+        plain: { text: 'Acme Order Capture And Fulfilment', source: 'orgDescription' } },
+      orgRow(),
+    ]));
+    expect(html).toContain('>Acme Order Capture<');
+    expect(html).toContain('>And Fulfilment<');
+  });
+
+  it('lets selection dim the other rows after the entrance has played', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toMatch(/animation:imap-in [^;}]*backwards/);
+    expect(html).not.toMatch(/animation:imap-in [^;}]*both/);
+  });
+
+  it('opens the readout on a summary of the whole map', () => {
+    const html = renderIntegrationMap(map([
+      { key: 'ACME', kind: 'product', inbound: [], outbound: [out('A')], twoWay: false, ...extras, inUseOut: 1 },
+      orgRow({ inbound: [cell('C', 4)], inUseIn: 1, unresolved: [{ caller: null, via: [], detection: 'remoteActionChain' }] }),
+    ]));
+    const readout = /<div class="imap-readout"[^>]*>([\s\S]*?)<\/div>\n<\/div>/.exec(html)![1];
+    expect(readout).toContain('Products that integrate');
+    expect(readout).toMatch(/Callers in use<\/div><div class="ro-v">1</);
+    expect(readout).toMatch(/Destinations in use<\/div><div class="ro-v">1</);
+    expect(readout).toMatch(/Calls with no destination named<\/div><div class="ro-v">1</);
+  });
+
+  it('tells a phone reader the map scrolls sideways', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toContain('Scroll sideways for products and destinations');
+    expect(html).toMatch(/\.imap-hint\{display:none\}/);
+    expect(html).toMatch(/@media \(max-width:820px\)\{[^@]*\.imap-hint\{display:block/);
+  });
+
+  it('lets a long API name break after its underscores in the readout title', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('ACME_Order_Gateway')] })]));
+    expect(readouts(html).find((r) => r.title.startsWith('ACME'))?.title).toBe('ACME_\u200bOrder_\u200bGateway');
+  });
+
   it('honours reduced motion', () => {
     expect(renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]))).toContain('prefers-reduced-motion');
   });
