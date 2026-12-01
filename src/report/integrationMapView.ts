@@ -1,249 +1,122 @@
 // src/report/integrationMapView.ts
-// View B: what the org talks to, inbound and outbound, as inline SVG. Markup only: which cell
-// sits where, and with what evidence, is decided by `anatomy/view/integrationMap.ts`.
+// View B: what the org talks to, as boxes and lines in inline SVG. Markup only: where each box
+// sits and what it claims is decided by `anatomy/view/integrationLayout.ts`, and which item sits
+// on which row by `anatomy/view/integrationMap.ts`.
 //
-// Rules the drawing keeps (DESIGN_BRIEF.md, ANATOMY_SPEC.md section 6, and the design for View B):
+// Rules the drawing keeps (DESIGN_BRIEF.md, and the designs for View B and its business context):
 //
-//  1. Every bar prints its number, on one numbered scale shared by every inbound row. A bar
-//     without a figure is a decoration, and this is an instrument.
-//  2. Evidence is written, not shaded. In use is set in ink; configured only drops to the dim
-//     graphite of the ramp under a rule that says so; unverified says UNVERIFIED.
+//  1. A box leads with what the org says the thing is, and keeps its API name beneath as
+//     evidence. When the org says nothing, the API name stands alone: no empty line, no "unknown".
+//  2. Evidence is drawn, and written in the legend: a solid line is in use, dashed is configured
+//     with no use found, dotted could not be checked, a hatched box is a call whose destination is
+//     not named. A line's weight is its use, and its figure is printed beside it.
 //  3. Cadmium is selection only. It appears in exactly one CSS rule, scoped to `.sel`.
-//  4. Nothing is capped. The canvas grows with the rows, so a long list costs scrolling, never
-//     a silent omission.
+//  4. Nothing is capped. A folded box lists every member in the readout, and the canvas grows.
+//  5. Every statement in the readout says where it came from.
 //
-// Everything that came from the org is escaped on its way into markup, and the embedded data is
-// `<`-safe JSON written through `textContent`, never `innerHTML`.
+// Everything that came from the org is escaped on its way into markup, and the readouts are
+// `<`-safe JSON written into the page through `textContent`, never `innerHTML`.
 import { esc } from '@cclabsnz/sf-core';
-import type { InboundCell, IntegrationMap, MapRow, OutboundCell } from '../anatomy/view/integrationMap.js';
+import type { IntegrationMap } from '../anatomy/view/integrationMap.js';
+import { GEOMETRY as G, layoutIntegrationMap, type LBox, type LLine, type MapLayout } from '../anatomy/view/integrationLayout.js';
 
-const WIDTH = 880;
-const LINE = 18;
-const ROW_PAD = 10;
-const HEADER = 54;
-
-const IN_NAME_X = 8;
-const BAR_X = 190;
-const BAR_W = 80;
-const FIG_X = BAR_X + BAR_W + 6;
-const EV_X = 320;
-const BOX_X = 400;
-const BOX_W = 140;
-const DIR_X = 556;
-const OUT_X = 576;
-/** Where an inbound line may run to: the gap before the org column. */
-const IN_RIGHT = BOX_X - 16;
-
-const CHAR_W = 6.2;
-/** Advance of the 10.5px face the never-issued list is set in. */
-const NEVER_CHAR_W = 5.6;
-
-const INK = '#2b2823';
-const DIM = '#8E8A82';
-const RULE = '#a49c8e';
-const MONO = 'ui-monospace,SFMono-Regular,Menlo,monospace';
+/** Average advance of each face at the size it is set, for truncating on the canvas. */
+const BODY_W = 6.4;
+const DISPLAY_W = 7.6;
+const MONO_W = 5.9;
+const INSET = 10;
 
 const r = (n: number): number => Math.round(n * 10) / 10;
-const fmt = (n: number): string => n.toLocaleString('en-US');
 
-function truncate(s: string, available: number, charWidth: number): string {
-  const max = Math.floor(available / charWidth);
-  return s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1))}…`;
+function clip(s: string, room: number, advance: number): string {
+  const max = Math.max(2, Math.floor(room / advance));
+  return s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** A label that may be cut on the canvas, with the whole of it a hover away. */
-function label(cls: string, x: number, y: number, s: string, available: number, extra = ''): string {
-  const shown = truncate(s, available, CHAR_W);
-  const title = shown === s ? '' : `<title>${esc(s)}</title>`;
-  return `<text class="${cls}" x="${x}" y="${r(y)}"${extra}>${esc(shown)}${title}</text>`;
+function text(cls: string, x: number, y: number, s: string, room: number, advance: number, anchor = ''): string {
+  return `<text class="${cls}" x="${r(x)}" y="${r(y)}"${anchor}>${esc(clip(s, room, advance))}</text>`;
 }
 
-type InLine =
-  | { kind: 'rule'; text: string }
-  | { kind: 'note'; text: string }
-  | { kind: 'never'; text: string }
-  | { kind: 'cell'; cell: InboundCell };
+const STATUS_CLASS: Record<string, string> = { inUse: 'use', configuredOnly: 'idle', unverified: 'unver' };
 
-/** A configured app no token was ever issued to: listed by name, several to a line. */
-const neverIssued = (c: InboundCell): boolean => c.status === 'configuredOnly' && c.tokens === 0 && c.logins90d === 0;
+function boxClass(b: LBox): string {
+  if (b.kind === 'unresolved') return 'unres';
+  if (b.kind === 'product' || b.kind === 'org') return 'prod';
+  return STATUS_CLASS[b.status ?? 'inUse'];
+}
 
-/** Names packed into lines that fit the inbound column, every name kept whole. */
-function pack(names: string[]): string[] {
-  const max = Math.floor((IN_RIGHT - IN_NAME_X) / NEVER_CHAR_W);
-  const lines: string[] = [];
-  let line = '';
-  for (const n of names) {
-    const next = line === '' ? n : `${line} · ${n}`;
-    if (next.length > max && line !== '') {
-      lines.push(line);
-      line = n;
-    } else line = next;
+function renderBox(b: LBox, i: number, label: string | null): string {
+  const room = b.w - INSET * 2;
+  const full = [b.line1, b.line2, b.badge, label].filter((s): s is string => s !== null).join(' · ');
+  const caret = b.folds.length > 0 ? '▸ ' : '';
+  const x = b.x + INSET;
+  let body: string;
+  if (b.kind === 'product' || b.kind === 'org') {
+    body =
+      text('t pt', x, b.y + 21, b.line1, room, DISPLAY_W) +
+      (b.line2 !== null ? text('t api', x, b.y + 36, b.line2, room, MONO_W) : '') +
+      (b.badge !== null ? text('t badge', x, b.y + (b.line2 !== null ? 50 : 38), b.badge, room, MONO_W) : '');
+  } else {
+    const rest = [b.line2 !== null ? { cls: 'api', s: b.line2 } : null, label !== null ? { cls: 'data', s: label } : null]
+      .filter((v): v is { cls: string; s: string } => v !== null);
+    const first = rest.length === 0 ? b.y + b.h / 2 + 4 : b.y + 16;
+    body =
+      text(`t${b.status === 'inUse' || b.kind === 'unresolved' ? '' : ' dim'}`, x, first, caret + b.line1, room, BODY_W) +
+      rest.map((v, k) => text(`t ${v.cls}`, x, first + 13 * (k + 1), v.s, room, MONO_W)).join('');
   }
-  if (line !== '') lines.push(line);
-  return lines;
-}
-type OutLine = { kind: 'rule'; text: string } | { kind: 'cell'; cell: OutboundCell };
-
-function inboundLines(row: MapRow, m: IntegrationMap): InLine[] {
-  const lines: InLine[] = [];
-  // What was not read is said where the reading would have been, before what was. Callers seen in
-  // the reads that did succeed are still listed: a refusal elsewhere does not unsee them.
-  if (row.kind === 'org') {
-    if (!m.inboundRead) lines.push({ kind: 'note', text: 'Inbound callers not read. See coverage above.' });
-    else if (!m.tokensRead) lines.push({ kind: 'rule', text: 'OAUTH TOKENS NOT READ' });
-    if (!m.loginsRead) lines.push({ kind: 'rule', text: 'OAUTH LOGINS NOT READ' });
-  }
-  if (row.kind === 'org' && row.inbound.length > 0) lines.push({ kind: 'rule', text: 'ORG-WIDE, BY USE' });
-  // Apps a token was never issued to are dormant access too, but on a real org twenty of them were
-  // the platform's own mobile and admin apps, one per line, burying the seven tokens left unused
-  // for years. They keep every name; they just stop taking a line each.
-  const never = row.inbound.filter(neverIssued);
-  let last: InboundCell['status'] = 'inUse';
-  for (const cell of row.inbound) {
-    if (neverIssued(cell)) continue;
-    if (cell.status !== last && cell.status !== 'inUse') {
-      lines.push({ kind: 'rule', text: cell.status === 'configuredOnly' ? 'CONFIGURED ONLY' : 'UNVERIFIED' });
-      last = cell.status;
-    }
-    lines.push({ kind: 'cell', cell });
-  }
-  if (never.length > 0) {
-    lines.push({ kind: 'rule', text: `NEVER ISSUED A TOKEN (${never.length})` });
-    for (const text of pack(never.map((c) => c.name))) lines.push({ kind: 'never', text });
-  }
-  return lines;
-}
-
-function outboundLines(row: MapRow): OutLine[] {
-  const lines: OutLine[] = [];
-  let ruled = false;
-  for (const cell of row.outbound) {
-    if (cell.status !== 'inUse' && !ruled) {
-      lines.push({ kind: 'rule', text: 'CONFIGURED, NO CALLER FOUND' });
-      ruled = true;
-    }
-    lines.push({ kind: 'cell', cell });
-  }
-  return lines;
-}
-
-function evidence(c: InboundCell): string {
-  if (c.status === 'unverified') return c.tokens === null ? 'tokens not read' : 'UNVERIFIED';
-  if (c.logins90d > 0) return c.lastUsed ?? '';
-  if (c.tokens === null || c.lifetimeUses === null) return 'tokens not read';
-  if (c.tokens === 0) return 'no token';
-  return `${fmt(c.lifetimeUses)} uses · ${c.lastUsed ?? 'never used'}`;
-}
-
-function cellTitle(c: InboundCell, m: IntegrationMap): string {
-  const parts = [
-    c.name,
-    `${fmt(c.logins90d)} OAuth logins in 90 days`,
-    c.lifetimeUses === null ? 'tokens not read' : `${fmt(c.lifetimeUses)} token uses, lifetime`,
-    c.lastUsed ? `last used ${c.lastUsed}` : 'never used',
-    !m.connectedAppsRead ? 'Connected Apps not read' : c.configured ? 'configured Connected App' : 'not matched to a configured app',
-  ];
-  if (c.status === 'unverified') {
-    parts.push(
-      c.tokens === null
-        ? 'unverified: OAuth tokens were not read'
-        : !m.loginsRead
-          ? 'unverified: OAuth logins were not read'
-          : 'unverified: this user may see only their own tokens',
-    );
-  }
-  return parts.join(' · ');
-}
-
-function renderInbound(lines: InLine[], top: number, m: IntegrationMap): string {
-  const max = m.inboundScaleMax;
-  return lines
-    .map((l, i) => {
-      const y = top + i * LINE + 13;
-      if (l.kind === 'rule') return `<text class="rule" x="${IN_NAME_X}" y="${r(y)}">${esc(l.text)}</text>`;
-      if (l.kind === 'note') return `<text class="note" x="${IN_NAME_X}" y="${r(y)}">${esc(l.text)}</text>`;
-      if (l.kind === 'never') return `<text class="never dim" x="${IN_NAME_X}" y="${r(y)}">${esc(l.text)}</text>`;
-      const c = l.cell;
-      const dim = c.status === 'inUse' ? '' : ' dim';
-      const name = label(`name${dim}`, IN_NAME_X, y, c.name, BAR_X - IN_NAME_X - 10);
-      const bar =
-        c.logins90d > 0 && max > 0
-          ? `<rect class="bar" x="${BAR_X}" y="${r(y - 9)}" width="${r(Math.max(1, (c.logins90d / max) * BAR_W))}" height="10"/>` +
-            `<text class="fig" x="${FIG_X}" y="${r(y)}">${fmt(c.logins90d)}</text>`
-          : '';
-      const ev = `<text class="ev${dim}" x="${c.logins90d > 0 ? EV_X : BAR_X}" y="${r(y)}">${esc(evidence(c))}</text>`;
-      return `<g class="cell"><title>${esc(cellTitle(c, m))}</title>${name}${bar}${ev}</g>`;
-    })
-    .join('');
-}
-
-/** The evidence behind a destination: how many calls it stands for, and what makes them. */
-function destTitle(c: OutboundCell): string {
-  const calls = `${c.edges} ${c.edges === 1 ? 'call' : 'calls'}`;
-  const chain = c.via.filter((h) => h.type !== 'NamedCredential' && h.type !== 'RemoteProxy').map((h) => h.name);
-  const how =
-    c.status !== 'inUse' ? 'configured, no caller found' : chain.length > 0 ? `traced via ${chain.join(' › ')}` : 'traced';
-  return `${c.endpoint} · ${calls} · ${how}`;
-}
-
-function renderOutbound(lines: OutLine[], top: number): string {
-  return lines
-    .map((l, i) => {
-      const y = top + i * LINE + 13;
-      if (l.kind === 'rule') return `<text class="rule" x="${OUT_X}" y="${r(y)}">${esc(l.text)}</text>`;
-      const c = l.cell;
-      const dim = c.status === 'inUse' ? '' : ' dim';
-      return `<g class="cell"><title>${esc(destTitle(c))}</title>${label(`dest${dim}`, OUT_X, y, c.endpoint, WIDTH - OUT_X - 8)}</g>`;
-    })
-    .join('');
-}
-
-function header(max: number): string {
-  // Labelled at its ends only. A middle label collided with the maximum on a real org ("12,98325,965"),
-  // and an unreadable scale is worse than none. The minor tick still marks the half.
-  const end = BAR_X + BAR_W;
-  const tickMarks =
-    `<line x1="${BAR_X}" y1="38" x2="${BAR_X}" y2="42" stroke="${RULE}"/>` +
-    `<text class="tick" x="${BAR_X}" y="51">0</text>` +
-    (max > 0
-      ? `<line x1="${BAR_X + BAR_W / 2}" y1="38" x2="${BAR_X + BAR_W / 2}" y2="41" stroke="${RULE}"/>` +
-        `<line x1="${end}" y1="38" x2="${end}" y2="42" stroke="${RULE}"/>` +
-        `<text class="tick" x="${end}" y="51" text-anchor="end">${fmt(max)}</text>`
-      : '');
   return (
-    `<text class="col" x="${IN_NAME_X}" y="14">INBOUND · WHO CALLS IN</text>` +
-    `<text class="col" x="${BOX_X}" y="14">ORG</text>` +
-    `<text class="col" x="${OUT_X}" y="14">OUTBOUND · WHAT IT CALLS</text>` +
-    `<text class="tick" x="${IN_NAME_X}" y="30">OAUTH LOGINS, 90 DAYS</text>` +
-    `<line x1="${BAR_X}" y1="38" x2="${BAR_X + BAR_W}" y2="38" stroke="${RULE}"/>${tickMarks}`
+    `<g class="b ${boxClass(b)}" data-i="${i}" data-row="${esc(b.row)}" tabindex="0" role="button" aria-label="${esc(full)}">` +
+    `<title>${esc(full)}</title>` +
+    `<rect x="${r(b.x)}" y="${r(b.y)}" width="${r(b.w)}" height="${r(b.h)}"/>` +
+    body +
+    `</g>`
   );
 }
 
-interface Placed {
-  svg: string;
-  height: number;
+function renderLine(l: LLine): string {
+  const d = l.points.map(([x, y], k) => `${k === 0 ? 'M' : 'L'}${r(x)},${r(y)}`).join(' ');
+  const path = `<path class="ln ${l.style}" d="${d}" stroke-width="${r(l.weight)}"/>`;
+  if (l.figure === null) return path;
+  // The figure sits at the box end of the line: beside the caller, or before the destination.
+  const inbound = l.points[0][0] < G.pL;
+  const [x, y] = inbound ? l.points[0] : l.points[l.points.length - 1];
+  const fig = inbound
+    ? `<text class="fig" x="${r(x + 6)}" y="${r(y - 5)}">${esc(l.figure)}</text>`
+    : `<text class="fig" x="${r(x - 6)}" y="${r(y - 5)}" text-anchor="end">${esc(l.figure)}</text>`;
+  return path + fig;
 }
 
-function placeRow(row: MapRow, i: number, top: number, m: IntegrationMap): Placed {
-  const ins = inboundLines(row, m);
-  const outs = outboundLines(row);
-  const height = Math.max(ins.length, outs.length, 2) * LINE + ROW_PAD * 2;
-  const inner = top + ROW_PAD;
-  const boxH = Math.min(height - ROW_PAD * 2, LINE * 2 + 8);
-  const name = row.kind === 'org' ? 'org' : row.key;
-  const counts = `${row.inbound.length} in · ${row.outbound.length} out`;
-  const svg =
-    `<g class="row" data-i="${i}" tabindex="0" role="button" aria-label="${esc(`${name}: ${counts}`)}">` +
-    `<rect class="hit" x="0" y="${top}" width="${WIDTH}" height="${height}"/>` +
-    `<line x1="0" y1="${top}" x2="${WIDTH}" y2="${top}" stroke="${RULE}" stroke-width="1"/>` +
-    renderInbound(ins, inner, m) +
-    `<rect class="box" x="${BOX_X}" y="${inner}" width="${BOX_W}" height="${boxH}"/>` +
-    label('key', BOX_X + 10, inner + 16, name, BOX_W - 20) +
-    `<text class="sub" x="${BOX_X + 10}" y="${r(inner + 31)}">${esc(counts)}</text>` +
-    `<text class="dir" x="${DIR_X}" y="${r(inner + 20)}" text-anchor="middle">${row.twoWay ? '⇄' : '→'}</text>` +
-    renderOutbound(outs, inner) +
-    `</g>`;
-  return { svg, height };
+function renderSvg(layout: MapLayout): string {
+  const labels = new Map(layout.lines.filter((l) => l.label !== null).map((l) => [l.to, l.label]));
+  const parts: string[] = [];
+  parts.push(
+    `<defs><pattern id="imap-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+      `<rect width="6" height="6" fill="#DFDCD5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#B8B4AC" stroke-width="2"/></pattern></defs>`,
+  );
+  parts.push(
+    `<text class="col" x="${G.inL}" y="20">CALLERS IN · OAUTH LOGINS, 90 DAYS</text>` +
+      `<text class="col" x="${G.pL}" y="20">PRODUCT</text>` +
+      `<text class="col" x="${G.outL}" y="20">DESTINATIONS OUT · TRACED CALLS</text>`,
+  );
+  layout.rows.forEach((row, k) => {
+    const lines = layout.lines.filter((l) => l.row === row.key);
+    // Faint lines first, so a solid line is never hidden under a dashed one.
+    const ordered = [...lines.filter((l) => l.style !== 'solid'), ...lines.filter((l) => l.style === 'solid')];
+    const boxes = layout.boxes.map((b, i) => ({ b, i })).filter(({ b }) => b.row === row.key);
+    parts.push(
+      `<g class="r" data-row="${esc(row.key)}" style="--i:${k}">` +
+        `<line class="rule" x1="0" y1="${r(row.y)}" x2="${G.width}" y2="${r(row.y)}"/>` +
+        ordered.map(renderLine).join('') +
+        boxes.map(({ b, i }) => renderBox(b, i, labels.get(b.id) ?? null)).join('') +
+        `</g>`,
+    );
+  });
+  parts.push(`<line class="rule" x1="0" y1="${r(layout.height)}" x2="${G.width}" y2="${r(layout.height)}"/>`);
+  return (
+    `<svg viewBox="0 0 ${G.width} ${r(layout.height + 12)}" role="group" aria-label="Integration map: callers, products and destinations">` +
+    parts.join('\n') +
+    `</svg>`
+  );
 }
 
 /** JSON for embedding in a `<script>` element: identical to `JSON.stringify` but `<`-safe. */
@@ -251,53 +124,87 @@ function jsonForScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-function readoutFor(row: MapRow): string {
-  const name = row.kind === 'org' ? 'org' : row.key;
-  const inUse = row.inbound.filter((c) => c.status === 'inUse').length;
-  const outUse = row.outbound.filter((c) => c.status === 'inUse').length;
-  const uses = row.inbound.reduce((n, c) => n + (c.lifetimeUses ?? 0), 0);
-  return (
-    `${name}: ${row.inbound.length} inbound (${inUse} in use, ${fmt(uses)} lifetime token uses), ` +
-    `${row.outbound.length} outbound (${outUse} with a traced caller)${row.twoWay ? ', both directions' : ''}.`
-  );
-}
+const LEGEND = `<div class="imap-legend">
+<span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="0" y1="5" x2="40" y2="5" class="ln solid" stroke-width="3"/></svg>In use</span>
+<span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="0" y1="5" x2="40" y2="5" class="ln dashed" stroke-width="1.5"/></svg>Configured, no use found</span>
+<span><svg viewBox="0 0 40 10" aria-hidden="true"><line x1="0" y1="5" x2="40" y2="5" class="ln dotted" stroke-width="1.5"/></svg>Use not checkable</span>
+<span><svg viewBox="0 0 40 10" aria-hidden="true"><rect x="1" y="1" width="38" height="8" fill="url(#imap-hatch)" stroke="#8E8A82"/></svg>Destination not named</span>
+<span>Weight: logins in, traced calls out</span>
+</div>`;
 
 const STYLE = `<style>
-.imap{overflow-x:auto}
-.imap svg{display:block;width:100%;min-width:${WIDTH}px;height:auto}
-.imap text{font-size:11px;fill:${INK}}
-.imap .col,.imap .rule,.imap .tick,.imap .sub{font-family:${MONO};text-transform:uppercase;letter-spacing:.1em}
-.imap .col{font-size:10px;font-weight:600;fill:#5E5A53}
-.imap .rule{font-size:9px;fill:#5E5A53}
-.imap .never{font-size:10.5px}
-.imap .tick,.imap .sub{font-size:9px;fill:#5E5A53}
-.imap .fig,.imap .ev{font-family:${MONO};font-size:10px;font-variant-numeric:tabular-nums}
-.imap .dim{fill:${DIM}}
-.imap .note{fill:${INK};font-size:11.5px}
-.imap .key{font-weight:600}
-.imap .dir{font-size:15px}
-.imap .bar{fill:#5E5A53}
-.imap .hit{fill:transparent}
-.imap .box{fill:#efece5;stroke:${RULE};stroke-width:1}
-.imap .row{cursor:pointer;outline:none;transition:opacity 140ms cubic-bezier(0.7,0,0.2,1)}
-.imap .box{transition:fill 140ms cubic-bezier(0.7,0,0.2,1),stroke 140ms cubic-bezier(0.7,0,0.2,1)}
-.imap .row:hover .box,.imap .row:focus-visible .box{stroke:${INK};stroke-width:2}
-.imap.has-sel .row:not(.sel){opacity:.25}
-.imap .row.sel .box{fill:#F2C200;stroke:${INK}}
-.imap-readout{position:sticky;top:0;z-index:1;background:var(--bg);font-family:${MONO};font-size:12px;letter-spacing:.04em;margin:0;padding:8px 0;min-height:1.6em}
-@media (prefers-reduced-motion: reduce){.imap .box{transition:none}}
+.imap-frame{--panel:#E8E6E1;--case:#DAD7D0;--screen:#DFDCD5;--edge:#9A968E;--ink:#111111;--dim:#5E5A53;--g2:#8E8A82;
+  --snap:cubic-bezier(0.7,0,0.2,1);
+  --mono:"Martian Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --body:Switzer,"Helvetica Neue",Arial,sans-serif;
+  --disp:"Space Grotesk","Helvetica Neue",Arial,sans-serif;
+  border:2px solid var(--edge);border-radius:5px;background:var(--panel);overflow:hidden;margin:12px 0}
+.imap-body{display:grid;grid-template-columns:minmax(0,1fr) 280px}
+.imap{background:var(--screen);overflow-x:auto}
+.imap svg{display:block;width:100%;min-width:900px;height:auto}
+.imap .col{font:600 9px var(--mono);letter-spacing:.1em;fill:var(--dim)}
+.imap .rule{stroke:var(--edge);stroke-width:1}
+.imap .r{transition:opacity 140ms var(--snap)}
+.imap.has-sel .r.dim{opacity:.22}
+.imap .b{cursor:pointer;outline:none}
+.imap .b rect{fill:var(--panel);stroke:var(--ink);stroke-width:1.5;transition:fill 140ms var(--snap)}
+.imap .b:hover rect{fill:#F1EFEA}
+.imap .b:focus-visible rect{stroke-width:3}
+.imap .b.idle rect{fill:var(--screen);stroke:var(--g2);stroke-dasharray:4 3}
+.imap .b.unver rect{fill:var(--screen);stroke:var(--g2);stroke-dasharray:1.5 2.5}
+.imap .b.unres rect{fill:url(#imap-hatch);stroke:var(--g2)}
+.imap .b.prod rect{fill:var(--case);stroke-width:2}
+.imap .b.sel rect{fill:#F2C200}
+.imap .t{font:500 12px var(--body);fill:var(--ink);pointer-events:none}
+.imap .t.dim{fill:var(--dim)}
+.imap .t.pt{font:700 14px var(--disp);letter-spacing:-.01em}
+.imap .t.api{font:400 9px var(--mono);letter-spacing:.02em;fill:var(--dim)}
+.imap .t.badge{font:600 9px var(--mono);letter-spacing:.1em;text-transform:uppercase;fill:var(--dim)}
+.imap .t.data{font:400 9px var(--mono);letter-spacing:.02em;fill:var(--ink)}
+.imap .fig{font:600 10px var(--mono);fill:var(--ink);font-variant-numeric:tabular-nums}
+.imap .ln,.imap-legend .ln{fill:none;stroke:var(--ink);stroke-linejoin:miter}
+.imap .ln.dashed,.imap-legend .ln.dashed{stroke:var(--g2);stroke-dasharray:4 3}
+.imap .ln.dotted,.imap-legend .ln.dotted{stroke:var(--g2);stroke-dasharray:1.5 2.5}
+.imap .ln.unresolved{stroke:var(--g2);stroke-dasharray:7 2 1 2}
+.imap-readout{position:sticky;top:0;align-self:start;border-left:1px solid var(--edge);padding:16px 18px;max-height:100vh;overflow-y:auto}
+.imap-readout .ro-t{font:700 17px/1.15 var(--disp);margin:0 0 6px;word-break:break-word}
+.imap-readout .ro-k{font:600 9px/1.3 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-top:12px}
+.imap-readout .ro-v{font:500 13px/1.35 var(--body);word-break:break-word}
+.imap-readout .ro-s{font:400 9px/1.3 var(--mono);letter-spacing:.04em;color:var(--dim);margin-top:2px}
+.imap-legend{border-top:1px solid var(--edge);padding:10px 16px;display:flex;flex-wrap:wrap;gap:22px;font:400 10px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.imap-legend svg{display:inline-block;width:40px;height:10px;vertical-align:middle;margin-right:8px}
+.imap-notes{margin:0;padding:10px 16px;border-bottom:1px solid var(--edge);font:500 13px/1.4 var(--body)}
+@media (prefers-reduced-motion:no-preference){
+  .imap .r{animation:imap-in 260ms var(--snap) both;animation-delay:calc(var(--i)*40ms)}
+  @keyframes imap-in{from{opacity:0}to{opacity:1}}
+}
+@media (prefers-reduced-motion:reduce){.imap .r,.imap .b rect{transition:none;animation:none}}
+@media (max-width:820px){.imap-body{grid-template-columns:1fr}.imap-readout{position:static;border-left:0;border-top:1px solid var(--edge);max-height:none}}
 </style>`;
 
 const SCRIPT = `(function(){
 var root=document.getElementById('imap');if(!root)return;
 var data=JSON.parse(document.getElementById('imap-data').textContent);
-var out=document.getElementById('imap-readout');var idle=out.textContent;
-var rows=root.querySelectorAll('.row');
-function clear(){rows.forEach(function(g){g.classList.remove('sel')});root.classList.remove('has-sel');out.textContent=idle}
-function pick(g){var on=g.classList.contains('sel');clear();if(on)return;g.classList.add('sel');root.classList.add('has-sel');out.textContent=data[Number(g.getAttribute('data-i'))]}
-rows.forEach(function(g){g.addEventListener('click',function(){pick(g)});g.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(g)}})});
+var ro=document.getElementById('imap-readout');var idle=ro.innerHTML;
+var boxes=root.querySelectorAll('.b');var rows=root.querySelectorAll('.r');
+function add(cls,s){var e=document.createElement(cls==='ro-t'?'p':'div');e.className=cls;e.textContent=s;ro.appendChild(e)}
+function fill(d){ro.textContent='';add('ro-t',d.title);d.facts.forEach(function(f){add('ro-k',f.k);add('ro-v',f.v);if(f.source)add('ro-s',f.source)})}
+function clear(){boxes.forEach(function(b){b.classList.remove('sel')});rows.forEach(function(g){g.classList.remove('dim')});root.classList.remove('has-sel');ro.innerHTML=idle}
+function pick(b){var on=b.classList.contains('sel');clear();if(on)return;b.classList.add('sel');root.classList.add('has-sel');
+var row=b.getAttribute('data-row');rows.forEach(function(g){if(g.getAttribute('data-row')!==row)g.classList.add('dim')});
+fill(data[Number(b.getAttribute('data-i'))])}
+boxes.forEach(function(b){b.addEventListener('click',function(){pick(b)});b.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(b)}})});
 document.addEventListener('keydown',function(e){if(e.key==='Escape')clear()});
 })();`;
+
+function notes(m: IntegrationMap): string {
+  const said: string[] = [];
+  if (!m.inboundRead) said.push('Inbound callers were not read, so none are drawn. See coverage above.');
+  else if (!m.tokensRead) said.push('OAuth tokens were not read: callers seen only in logins are drawn, and token use is unknown.');
+  if (!m.loginsRead) said.push('OAuth logins were not read: line weights for callers are not measured.');
+  if (!m.dataRead) said.push('The Apex or the object labels were not read, so the data the calls touch was not read.');
+  return said.length > 0 ? `<p class="imap-notes">${said.map(esc).join('<br>')}</p>` : '';
+}
 
 function unresolvedTable(m: IntegrationMap): string {
   if (m.unresolved.length === 0) return '';
@@ -316,38 +223,32 @@ nothing to draw it to. Listed here rather than dropped.</p>
 }
 
 export function renderIntegrationMap(m: IntegrationMap): string {
-  const heading = `<h2>What this org talks to <span class="muted" style="font-size:13px">(inbound, products, outbound)</span></h2>`;
+  const heading = `<h2>What this org talks to <span class="muted" style="font-size:13px">(callers, products, destinations)</span></h2>`;
   if (m.empty) return `${heading}\n<p>No integration found in either direction.</p>`;
 
-  let top = HEADER;
-  const placed = m.rows.map((row, i) => {
-    const p = placeRow(row, i, top, m);
-    top += p.height;
-    return p.svg;
-  });
-  const height = top + ROW_PAD;
-
+  const layout = layoutIntegrationMap(m);
   const idle =
     m.idleProducts > 0
       ? `<p class="muted">${m.idleProducts} ${m.idleProducts === 1 ? 'product' : 'products'} with no integration found.</p>`
       : '';
 
   return `${heading}
-<p class="muted">Products that integrate in either direction, then the org. Inbound callers sit
-level with the product their name belongs to; outbound destinations with the product a call was
-traced to. Select a row to isolate it.</p>
+<p class="muted">Each box leads with what the org says it is, with its API name beneath. Products
+that integrate sit in the middle, the org last; callers on the left, the systems their code calls on
+the right. Select a box to read its evidence and where each statement came from.</p>
 ${STYLE}
 <div class="imap-frame">
-<p class="imap-readout" id="imap-readout" aria-live="polite">Select a row to read its evidence.</p>
-<div class="imap" id="imap" style="border:1px solid var(--border);background:#f4f1ea">
-<svg viewBox="0 0 ${WIDTH} ${r(height)}" role="img" aria-label="Integration map">
-${header(m.inboundScaleMax)}
-${placed.join('\n')}
-</svg></div>
+${notes(m)}<div class="imap-body">
+<div class="imap" id="imap">
+${renderSvg(layout)}
 </div>
-<script type="application/json" id="imap-data">${jsonForScript(m.rows.map(readoutFor))}</script>
+<div class="imap-readout" id="imap-readout" aria-live="polite"><p class="ro-t">Readout</p><div class="ro-v">Select a box to read its evidence.</div></div>
+</div>
+${LEGEND}
+</div>
+<script type="application/json" id="imap-data">${jsonForScript(layout.boxes.map((b) => b.readout))}</script>
 <script>${SCRIPT}</script>
 ${idle}
-<p class="muted">Outbound "in use" means a code path to it was traced, not that traffic was observed. Inbound use is OAuth logins in the last 90 days and token use.</p>
+<p class="muted">"In use" outbound means a code path to it was traced, not that traffic was observed. What a call reads and writes is read from its Apex, one call deep, and is approximate.</p>
 ${unresolvedTable(m)}`;
 }
