@@ -4,17 +4,19 @@ import { buildIntegrationMap, type IntegrationMap, type MapRow } from '../../../
 import { artifacts } from '../anatomy/fixtures/input.js';
 
 const cell = (name: string, logins90d: number, status: 'inUse' | 'configuredOnly' | 'unverified' = 'inUse') => ({
-  name, logins90d, tokens: 1, lifetimeUses: 10, lastUsed: '2026-11-20', status, configured: true,
+  name, logins90d, tokens: 1, lifetimeUses: 10, lastUsed: '2026-11-20', status, configured: true, salesforceKind: null,
 });
 const out = (endpoint: string, status: 'inUse' | 'configuredOnly' = 'inUse') => ({
   endpoint, status, via: [{ type: 'NamedCredential' as const, name: endpoint }], edges: 1,
+  destinationType: 'NamedCredential' as const, context: null, data: null, startedBy: [],
 });
 const map = (rows: MapRow[], over: Partial<IntegrationMap> = {}): IntegrationMap => ({
   rows, idleProducts: 0, unresolved: [],
   inboundScaleMax: Math.max(0, ...rows.flatMap((r) => r.inbound.map((c) => c.logins90d))),
-  inboundRead: true, tokensRead: true, loginsRead: true, connectedAppsRead: true, empty: false, ...over,
+  inboundRead: true, tokensRead: true, loginsRead: true, connectedAppsRead: true, dataRead: true, empty: false, ...over,
 });
-const orgRow = (over: Partial<MapRow> = {}): MapRow => ({ key: 'org', kind: 'org', inbound: [], outbound: [], twoWay: false, ...over });
+const extras = { plain: null, candidates: [], inUseIn: 0, inUseOut: 0, salesforceApps: [], unresolved: [] };
+const orgRow = (over: Partial<MapRow> = {}): MapRow => ({ key: 'org', kind: 'org', inbound: [], outbound: [], twoWay: false, ...extras, ...over });
 
 describe('renderIntegrationMap', () => {
   it('renders byte-identical output for the same map', async () => {
@@ -51,8 +53,8 @@ describe('renderIntegrationMap', () => {
 
   it('marks two-way product rows ⇄ and the rest →', () => {
     const html = renderIntegrationMap(map([
-      { key: 'ACME', kind: 'product', inbound: [cell('ACME App', 4)], outbound: [out('ACME_NC')], twoWay: true },
-      { key: 'BETA', kind: 'product', inbound: [], outbound: [out('BETA_NC')], twoWay: false },
+      { key: 'ACME', kind: 'product', inbound: [cell('ACME App', 4)], outbound: [out('ACME_NC')], twoWay: true, ...extras },
+      { key: 'BETA', kind: 'product', inbound: [], outbound: [out('BETA_NC')], twoWay: false, ...extras },
       orgRow({ outbound: [out('Org_NC')] }),
     ]));
     expect([...html.matchAll(/class="dir"[^>]*>([⇄→])</g)].map((m) => m[1])).toEqual(['⇄', '→', '→']);
@@ -171,7 +173,7 @@ describe('renderIntegrationMap', () => {
   });
 
   it('gives every destination its evidence on hover', () => {
-    const cellOut = { endpoint: 'ACME_NC', status: 'inUse' as const, via: [{ type: 'OmniProcess' as const, name: 'Acme_Proc' }, { type: 'ApexClass' as const, name: 'AcmeSync' }], edges: 2 };
+    const cellOut = { endpoint: 'ACME_NC', status: 'inUse' as const, via: [{ type: 'OmniProcess' as const, name: 'Acme_Proc' }, { type: 'ApexClass' as const, name: 'AcmeSync' }], edges: 2, destinationType: 'NamedCredential' as const, context: null, data: null, startedBy: [] };
     const html = renderIntegrationMap(map([orgRow({ outbound: [cellOut] })]));
     expect(html).toMatch(/<title>ACME_NC · 2 calls · traced via Acme_Proc › AcmeSync<\/title>/);
   });

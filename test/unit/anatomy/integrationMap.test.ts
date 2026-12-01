@@ -127,7 +127,10 @@ describe('buildIntegrationMap', () => {
   it('an org with nothing either way is empty, with only the org row', () => {
     const m = buildIntegrationMap(base({}));
     expect(m.empty).toBe(true);
-    expect(m.rows).toEqual([{ key: 'org', kind: 'org', inbound: [], outbound: [], twoWay: false }]);
+    expect(m.rows).toEqual([{
+      key: 'org', kind: 'org', inbound: [], outbound: [], twoWay: false,
+      plain: null, candidates: [], inUseIn: 0, inUseOut: 0, salesforceApps: [], unresolved: [],
+    }]);
   });
 
   it('says inbound was not read when both inbound reads failed', () => {
@@ -182,5 +185,131 @@ describe('buildIntegrationMap', () => {
       },
     }));
     expect(m.empty).toBe(false);
+  });
+});
+
+const chainEdge = (
+  from: string | null,
+  nc: string,
+  procedure: string,
+  data: IntegrationEdge['data'],
+): IntegrationEdge => ({
+  endpoint: nc, from, via: [{ type: 'OmniProcess', name: procedure }, { type: 'ApexClass', name: `${procedure}Class` }],
+  detection: 'remoteActionChain', attribution: from ? 'prefixMatch' : 'unattributed',
+  data, startedBy: { type: 'OmniProcess', name: procedure },
+});
+const obj = (name: string, reads: boolean, writes: boolean) => ({ name, label: name, reads, writes });
+
+describe('buildIntegrationMap: context and counts', () => {
+  it('is two-way only when calls are in use in both directions', () => {
+    const half = buildIntegrationMap(base({
+      products: [product('ACME')],
+      inbound: { apps: [inApp({ name: 'ACME Portal', product: 'ACME' })], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
+      edges: [ncEdge('ACME', 'ACME_Idle', 'endpointOnly')],
+    }));
+    expect(half.rows.find((r) => r.key === 'ACME')!.twoWay).toBe(false);
+    const both = buildIntegrationMap(base({
+      products: [product('ACME')],
+      inbound: { apps: [inApp({ name: 'ACME Portal', product: 'ACME' })], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
+      edges: [ncEdge('ACME', 'ACME_Live', 'apexCallout')],
+    }));
+    expect(both.rows.find((r) => r.key === 'ACME')!.twoWay).toBe(true);
+  });
+
+  it('counts only callers and destinations in use', () => {
+    const apps = [
+      inApp({ name: 'ACME Live', product: 'ACME', status: 'inUse' }),
+      ...Array.from({ length: 26 }, (_, i) => inApp({ name: `ACME Idle ${i}`, product: 'ACME', status: 'configuredOnly', tokens: 0 })),
+    ];
+    const m = buildIntegrationMap(base({
+      products: [product('ACME')],
+      inbound: { apps, externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
+      edges: [ncEdge('ACME', 'A1', 'apexCallout'), ncEdge('ACME', 'A2', 'apexCallout'), ncEdge('ACME', 'A3', 'endpointOnly')],
+    }));
+    const row = m.rows.find((r) => r.key === 'ACME')!;
+    expect([row.inUseIn, row.inUseOut]).toEqual([1, 2]);
+  });
+
+  it('unions data and starters across every edge a destination stands for', () => {
+    const m = buildIntegrationMap(base({
+      products: [product('ACME')],
+      edges: [
+        chainEdge('ACME', 'ACME_OG', 'AcmeSubmit', { objects: [obj('Acme_Order__c', false, true)], fromClasses: ['AcmeSubmitClass'], approximate: true }),
+        chainEdge('ACME', 'ACME_OG', 'AcmeLookup', { objects: [obj('Account', true, false), obj('Acme_Order__c', true, false)], fromClasses: ['AcmeLookupClass'], approximate: true }),
+      ],
+    }));
+    const cell = m.rows.find((r) => r.key === 'ACME')!.outbound[0];
+    expect(cell.data).toEqual({
+      objects: [obj('Account', true, false), obj('Acme_Order__c', true, true)],
+      fromClasses: ['AcmeLookupClass', 'AcmeSubmitClass'],
+      approximate: true,
+    });
+    expect(cell.startedBy).toEqual(['AcmeLookup', 'AcmeSubmit']);
+  });
+
+  it('has no data when no edge behind the cell had any', () => {
+    const m = buildIntegrationMap(base({ edges: [chainEdge(null, 'ACME_OG', 'P', null)] }));
+    expect(m.rows.find((r) => r.kind === 'org')!.outbound[0].data).toBeNull();
+  });
+
+  it('takes a remote site destination\'s context from the remote site, not a same-named credential', () => {
+    const rp: IntegrationEdge = { endpoint: 'ACME_Shared', from: null, via: [{ type: 'RemoteProxy', name: 'ACME_Shared' }], detection: 'endpointOnly', attribution: 'unattributed' };
+    const m = buildIntegrationMap(base({
+      edges: [rp],
+      context: { products: {}, callers: {}, destinations: {
+        'NamedCredential:ACME_Shared': { type: 'NamedCredential', name: 'ACME_Shared', plain: { text: 'The credential', source: 'orgDescription' }, systemKind: null, domain: null },
+        'RemoteProxy:ACME_Shared': { type: 'RemoteProxy', name: 'ACME_Shared', plain: { text: 'The remote site', source: 'orgDescription' }, systemKind: null, domain: null },
+      } },
+    }));
+    const cell = m.rows.find((r) => r.kind === 'org')!.outbound[0];
+    expect(cell.destinationType).toBe('RemoteProxy');
+    expect(cell.context?.plain?.text).toBe('The remote site');
+  });
+
+  it('carries the product\'s plain line and candidates', () => {
+    const m = buildIntegrationMap(base({
+      products: [product('ACME')],
+      edges: [ncEdge('ACME', 'A1', 'apexCallout')],
+      context: { destinations: {}, callers: {}, products: { ACME: { plain: { text: 'Order capture', source: 'orgDescription' }, candidates: [] } } },
+    }));
+    const row = m.rows.find((r) => r.key === 'ACME')!;
+    expect(row.plain).toEqual({ text: 'Order capture', source: 'orgDescription' });
+    expect(row.candidates).toEqual([]);
+  });
+
+  it('groups Salesforce\'s own apps on the org row', () => {
+    const m = buildIntegrationMap(base({
+      inbound: { apps: [inApp({ name: 'Salesforce CLI' }), inApp({ name: 'Example Monitor' })], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
+      context: { products: {}, destinations: {}, callers: {
+        'Salesforce CLI': { salesforceKind: { text: 'Salesforce developer tool', source: 'catalogue' } },
+        'Example Monitor': { salesforceKind: null },
+      } },
+    }));
+    const org = m.rows.find((r) => r.kind === 'org')!;
+    expect(org.inbound.map((c) => c.name)).toEqual(['Example Monitor']);
+    expect(org.salesforceApps.map((c) => c.name)).toEqual(['Salesforce CLI']);
+    expect(org.salesforceApps[0].salesforceKind?.text).toBe('Salesforce developer tool');
+  });
+
+  it('lists each unresolved call under its product, else under the org', () => {
+    const m = buildIntegrationMap(base({
+      products: [product('ACME')],
+      edges: [
+        ncEdge('ACME', 'A1', 'apexCallout'),
+        { endpoint: null, from: 'ACME', via: [{ type: 'OmniProcess', name: 'AcmeP' }], detection: 'remoteActionChain', attribution: 'prefixMatch' },
+        { endpoint: null, from: null, via: [{ type: 'ApexClass', name: 'Loose' }], detection: 'remoteActionChain', attribution: 'unattributed' },
+      ],
+    }));
+    expect(m.rows.find((r) => r.key === 'ACME')!.unresolved).toHaveLength(1);
+    expect(m.rows.find((r) => r.kind === 'org')!.unresolved).toHaveLength(1);
+    expect(m.unresolved).toHaveLength(2);
+  });
+
+  it('knows whether the data behind lines could be read', () => {
+    const failed = (scope: string) => ({ scope, reason: 'failed' as const, detail: 'x' });
+    const cov = (unavailable: AnatomyArtifact['coverage']['unavailable']) => ({ ...base({}).coverage, unavailable });
+    expect(buildIntegrationMap(base({})).dataRead).toBe(true);
+    expect(buildIntegrationMap(base({ coverage: cov([failed('context.objectLabels')]) })).dataRead).toBe(false);
+    expect(buildIntegrationMap(base({ coverage: cov([failed('edges.apexBodies')]) })).dataRead).toBe(false);
   });
 });
