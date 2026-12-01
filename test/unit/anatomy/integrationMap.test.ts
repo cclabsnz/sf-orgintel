@@ -28,6 +28,7 @@ const base = (over: Partial<AnatomyArtifact>): AnatomyArtifact => ({
   identity: { ssoConfigs: [], loginsByType: [] },
   edges: [],
   inbound: { apps: [], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
+  context: { products: {}, destinations: {}, callers: {} },
   coverage: {
     apexBodiesScanned: 0, apexBodiesUnreadable: 0, omniElementsScanned: 0, omniProceduresWithIntegrationElements: 0,
     omniElementsSkippedSuperseded: 0, prefixesUnresolved: [], notes: [], unavailable: [],

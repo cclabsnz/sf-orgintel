@@ -88,6 +88,71 @@ export interface IntegrationEdge {
   via: ChainHop[];
   detection: Detection;
   attribution: Attribution;
+  /**
+   * Objects the Apex behind this edge reads or writes, one call deep. Null when the Apex bodies
+   * or object labels were not read, or the chain holds no Apex class. Optional only because
+   * edges exist before annotation; every edge in the artifact carries the key.
+   */
+  data?: EdgeData | null;
+  /** The first Integration Procedure in `via`: what starts the call, when the chain names it. */
+  startedBy?: ChainHop | null;
+}
+
+/** Where a plain-language value came from. `stated` is reserved for the context file (phase B). */
+export type ContextSource = 'orgDescription' | 'orgLabel' | 'catalogue' | 'derived' | 'stated';
+
+/** Plain language for a box or line, always with its source, so an architect can defend it. */
+export interface ContextText {
+  text: string;
+  source: ContextSource;
+}
+
+export interface ProductContext {
+  plain: ContextText | null;
+  /** Labels of every matching app when no single app could be picked for the product. */
+  candidates: string[];
+}
+
+export interface DestinationContext {
+  type: 'NamedCredential' | 'RemoteProxy';
+  name: string;
+  plain: ContextText | null;
+  systemKind: ContextText | null;
+  /** Registrable domain of the endpoint. Shown in the readout only, never on the map. */
+  domain: string | null;
+}
+
+export interface CallerContext {
+  /** Set when the app is one Salesforce itself provides. */
+  salesforceKind: ContextText | null;
+}
+
+/**
+ * What the org says about its integrations in its own words, plus the fixed catalogues. Lives in
+ * the artifact and the HTML report only: descriptions are free text, so none of it reaches the
+ * fragment or the scrubbed exports.
+ */
+export interface IntegrationContext {
+  /** By product key. */
+  products: Record<string, ProductContext>;
+  /** By `${type}:${name}`, so a credential and a remote site sharing a name keep their own text. */
+  destinations: Record<string, DestinationContext>;
+  /** By inbound app name. */
+  callers: Record<string, CallerContext>;
+}
+
+export interface EdgeObject {
+  name: string;
+  label: string | null;
+  reads: boolean;
+  writes: boolean;
+}
+
+/** Objects touched by Apex, found by reading the code with a regex: approximate by construction. */
+export interface EdgeData {
+  objects: EdgeObject[];
+  fromClasses: string[];
+  approximate: true;
 }
 
 /**
@@ -175,6 +240,8 @@ export interface AnatomyArtifact {
   identity: Identity;
   edges: IntegrationEdge[];
   inbound: Inbound;
+  /** Additive in 3.2: plain-language context. Not in the fragment. */
+  context: IntegrationContext;
   coverage: AnatomyCoverage;
 }
 

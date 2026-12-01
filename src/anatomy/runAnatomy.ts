@@ -89,6 +89,7 @@ export async function runAnatomy(
     identity,
     edges,
     inbound,
+    context: { products: {}, destinations: {}, callers: {} },
     coverage: {
       apexBodiesScanned: evidence.apexBodiesScanned,
       apexBodiesUnreadable: evidence.apexBodiesUnreadable,
