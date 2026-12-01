@@ -103,6 +103,42 @@ describe('collectIntegrationEdges', () => {
     expect(out.remoteProxies).toEqual(['Legacy_Site']);
   });
 
+  it('reads credential and remote site labels, descriptions and endpoints, and keeps Apex bodies', async () => {
+    const seen: string[] = [];
+    const out = await collectIntegrationEdges(
+      mockIntelContext({ tooling: mockTooling([
+          { test: (s) => s.includes('FROM ApexClass') && s.includes('Body'), records: [
+            { Id: '01p1', Name: 'AcmeOrderService', Body: 'public class AcmeOrderService { }' },
+            { Id: '01p2', Name: 'AcmeBroken', Body: null },
+          ] },
+          { test: (s) => { seen.push(s); return s.includes('FROM NamedCredential'); }, records: [
+            { DeveloperName: 'ACME_OG', MasterLabel: 'Acme order gateway', Description: null, Endpoint: 'https://acme-og.cloudhub.io' },
+            { DeveloperName: 'ZED_Files' },
+          ] },
+          { test: (s) => { seen.push(s); return s.includes('FROM RemoteProxy'); }, records: [
+            { SiteName: 'BETA_Site', Description: 'Beta partner feed', EndpointUrl: 'https://feed.beta.example.org' },
+          ] },
+          { test: () => true, records: [] },
+        ]),
+        soql: mockSoql([{ test: () => true, records: [] }]) }),
+      [],
+      [],
+    );
+    expect(seen).toContain('SELECT DeveloperName, MasterLabel, Description, Endpoint FROM NamedCredential ORDER BY DeveloperName');
+    expect(seen).toContain('SELECT SiteName, Description, EndpointUrl FROM RemoteProxy ORDER BY SiteName');
+    expect(out.namedCredentials).toEqual(['ACME_OG', 'ZED_Files']);
+    expect(out.namedCredentialDetails).toEqual([
+      { name: 'ACME_OG', label: 'Acme order gateway', description: null, endpoint: 'https://acme-og.cloudhub.io' },
+      { name: 'ZED_Files', label: null, description: null, endpoint: null },
+    ]);
+    expect(out.remoteProxies).toEqual(['BETA_Site']);
+    expect(out.remoteProxyDetails).toEqual([
+      { name: 'BETA_Site', description: 'Beta partner feed', endpointUrl: 'https://feed.beta.example.org' },
+    ]);
+    expect(out.apexBodies.get('AcmeOrderService')).toBe('public class AcmeOrderService { }');
+    expect(out.apexBodies.has('AcmeBroken')).toBe(false);
+  });
+
   it('records a note rather than throwing when NamedCredential or RemoteProxy cannot be read', async () => {
     const notes: string[] = [];
     const unavailable: Unavailable[] = [];
@@ -117,7 +153,10 @@ describe('collectIntegrationEdges', () => {
       unavailable,
     );
     expect(out.namedCredentials).toEqual([]);
+    expect(out.namedCredentialDetails).toEqual([]);
     expect(out.remoteProxies).toEqual([]);
+    expect(out.remoteProxyDetails).toEqual([]);
+    expect(unavailable.map((u) => u.scope)).toEqual(expect.arrayContaining(['edges.namedCredentials', 'edges.remoteProxies']));
     expect(notes.join(' ')).toContain('Named credentials');
     expect(notes.join(' ')).toContain('Remote site settings');
   });

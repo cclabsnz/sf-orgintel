@@ -35,7 +35,31 @@ export interface IntegrationEdgeInput {
   namedCredentials: string[];
   /** SiteName of every RemoteProxy (Remote Site Setting), sorted. Feeds `endpointOnly` detection. */
   remoteProxies: string[];
+  /** The same credentials with what the org says about them, in `namedCredentials` order. */
+  namedCredentialDetails: NamedCredentialDetail[];
+  /** The same remote sites with what the org says about them, in `remoteProxies` order. */
+  remoteProxyDetails: RemoteProxyDetail[];
+  /**
+   * Org-authored class name to body, for every body that could be read. Kept so the map can say
+   * which objects the code behind a call touches without reading the bodies a second time.
+   */
+  apexBodies: Map<string, string>;
 }
+
+export interface NamedCredentialDetail {
+  name: string;
+  label: string | null;
+  description: string | null;
+  endpoint: string | null;
+}
+
+export interface RemoteProxyDetail {
+  name: string;
+  description: string | null;
+  endpointUrl: string | null;
+}
+
+const text = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
 
 /** `callout:<name>` is the only confirmed outbound reference obtainable from a body. */
 export function extractCallouts(body: string): string[] {
@@ -74,6 +98,7 @@ export async function collectIntegrationEdges(
 ): Promise<IntegrationEdgeInput> {
   const direct: IntegrationEdge[] = [];
   const apexCallouts = new Map<string, string[]>();
+  const apexBodies = new Map<string, string>();
   let apexBodiesScanned = 0;
   let apexBodiesUnreadable = 0;
 
@@ -88,6 +113,7 @@ export async function collectIntegrationEdges(
         continue;
       }
       apexBodiesScanned += 1;
+      apexBodies.set(r.Name, r.Body);
       const found = extractCallouts(r.Body);
       if (found.length > 0) {
         apexCallouts.set(r.Name, found);
@@ -143,35 +169,37 @@ export async function collectIntegrationEdges(
   // NamedCredential and RemoteProxy are Tooling-only objects, same as the counts in
   // collectCapabilities. Read here (not there) because these need the names, not a count, to
   // find endpoints that exist but that no other edge already reaches.
-  let namedCredentials: string[] = [];
+  let namedCredentialDetails: NamedCredentialDetail[] = [];
   try {
-    const rows = await ctx.tooling.query<{ DeveloperName?: string }>(
-      'SELECT DeveloperName FROM NamedCredential ORDER BY DeveloperName',
+    const rows = await ctx.tooling.query<{ DeveloperName?: string; MasterLabel?: string; Description?: string; Endpoint?: string }>(
+      'SELECT DeveloperName, MasterLabel, Description, Endpoint FROM NamedCredential ORDER BY DeveloperName',
     );
-    namedCredentials = rows
-      .map((r) => r.DeveloperName)
-      .filter((n): n is string => typeof n === 'string' && n.length > 0)
-      .sort();
+    namedCredentialDetails = rows
+      .filter((r): r is typeof r & { DeveloperName: string } => typeof r.DeveloperName === 'string' && r.DeveloperName.length > 0)
+      .map((r) => ({ name: r.DeveloperName, label: text(r.MasterLabel), description: text(r.Description), endpoint: text(r.Endpoint) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
     const detail = `Named credentials could not be read: ${e instanceof Error ? e.message : String(e)}`;
     notes.push(detail);
     unavailable.push({ scope: 'edges.namedCredentials', reason: 'failed', detail });
   }
+  const namedCredentials = namedCredentialDetails.map((d) => d.name);
 
-  let remoteProxies: string[] = [];
+  let remoteProxyDetails: RemoteProxyDetail[] = [];
   try {
-    const rows = await ctx.tooling.query<{ SiteName?: string }>(
-      'SELECT SiteName FROM RemoteProxy ORDER BY SiteName',
+    const rows = await ctx.tooling.query<{ SiteName?: string; Description?: string; EndpointUrl?: string }>(
+      'SELECT SiteName, Description, EndpointUrl FROM RemoteProxy ORDER BY SiteName',
     );
-    remoteProxies = rows
-      .map((r) => r.SiteName)
-      .filter((n): n is string => typeof n === 'string' && n.length > 0)
-      .sort();
+    remoteProxyDetails = rows
+      .filter((r): r is typeof r & { SiteName: string } => typeof r.SiteName === 'string' && r.SiteName.length > 0)
+      .map((r) => ({ name: r.SiteName, description: text(r.Description), endpointUrl: text(r.EndpointUrl) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   } catch (e) {
     const detail = `Remote site settings could not be read: ${e instanceof Error ? e.message : String(e)}`;
     notes.push(detail);
     unavailable.push({ scope: 'edges.remoteProxies', reason: 'failed', detail });
   }
+  const remoteProxies = remoteProxyDetails.map((d) => d.name);
 
   const remoteActions: RemoteActionRef[] = [];
   let omniElementsScanned = 0;
@@ -310,5 +338,8 @@ export async function collectIntegrationEdges(
     omniElementsSkippedSuperseded,
     namedCredentials,
     remoteProxies,
+    namedCredentialDetails,
+    remoteProxyDetails,
+    apexBodies,
   };
 }
