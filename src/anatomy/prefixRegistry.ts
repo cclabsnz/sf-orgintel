@@ -73,12 +73,7 @@ export function buildPrefixRegistry(
   // would let 'CONNECT' match 'ConnectedShipping_App', an unrelated application, the same way
   // 'Log' matched 'Logistics_App' on a real org.
   const matchSource = (key: string): Product['source'] | null => {
-    const matchesBoundary = (s: string): boolean => {
-      const upper = s.toUpperCase();
-      if (!upper.startsWith(key)) return false;
-      const next = upper.charAt(key.length);
-      return next === '' || !/[A-Z0-9]/.test(next);
-    };
+    const matchesBoundary = (s: string): boolean => matchesAtBoundary(key, s);
     if (sources.apps.some(matchesBoundary)) return 'app';
     if (sources.packages.some(matchesBoundary)) return 'package';
     if (sources.recordTypes.some(matchesBoundary)) return 'recordType';
@@ -102,4 +97,15 @@ export function buildPrefixRegistry(
   }
 
   return { byPrefix, products, unresolved: unresolved.sort() };
+}
+
+/**
+ * Whether `name` belongs to the product `key` at a token boundary: the name is exactly the key,
+ * or the key followed by a non-alphanumeric separator, ignoring case. `key` is uppercase.
+ */
+export function matchesAtBoundary(key: string, name: string): boolean {
+  const upper = name.toUpperCase();
+  if (!upper.startsWith(key)) return false;
+  const next = upper.charAt(key.length);
+  return next === '' || !/[A-Z0-9]/.test(next);
 }
