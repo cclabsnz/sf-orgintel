@@ -16,6 +16,9 @@ import { collectIdentity } from './collectors/identity.js';
 import { collectIntegrationEdges } from './collectors/integrationEdges.js';
 import { collectInbound } from './collectors/inbound.js';
 import { classifyInbound } from './inbound.js';
+import { collectObjectLabels } from './collectors/objectLabels.js';
+import { buildContext } from './context/buildContext.js';
+import { annotateEdges } from './context/edgeData.js';
 
 export interface AnatomyProvenance {
   generatedAt: string;
@@ -52,6 +55,9 @@ export async function runAnatomy(
   const identity: Identity = { ssoConfigs, loginsByType };
   const rawInbound = await collectInbound(ctx, notes, unavailable);
   const evidence = await collectIntegrationEdges(ctx, notes, unavailable);
+  const objectLabels = await collectObjectLabels(ctx, notes, unavailable);
+  // A read that was refused passes null onward, so it shows as "not read", never as "none".
+  const failed = (scope: string): boolean => unavailable.some((u) => u.scope === scope && u.reason === 'failed');
 
   // Component names for the registry: every org-authored Apex class and Flow, the population
   // the frequency floor is calibrated against. Not the (much narrower) set of classes that
@@ -65,7 +71,7 @@ export async function runAnatomy(
     evidence.namedCredentials,
     evidence.remoteProxies,
   );
-  const edges = attributeEdges(withEndpoints, registry).sort(
+  const attributed = attributeEdges(withEndpoints, registry).sort(
     (a, b) =>
       String(a.endpoint).localeCompare(String(b.endpoint)) ||
       String(a.via[0]?.name).localeCompare(String(b.via[0]?.name)) ||
@@ -73,6 +79,7 @@ export async function runAnatomy(
       a.detection.localeCompare(b.detection) ||
       a.attribution.localeCompare(b.attribution),
   );
+  const edges = annotateEdges(attributed, failed('edges.apexBodies') ? null : evidence.apexBodies, objectLabels);
 
   // Classified against the run's own start time, the same instant the provenance records, so the
   // 90-day window and the report's "generated" line can never disagree about when "now" was.
@@ -89,7 +96,13 @@ export async function runAnatomy(
     identity,
     edges,
     inbound,
-    context: { products: {}, destinations: {}, callers: {} },
+    context: buildContext({
+      products: registry.products,
+      appDetails: failed('products.apps') ? null : sources.appDetails,
+      namedCredentials: failed('edges.namedCredentials') ? null : evidence.namedCredentialDetails,
+      remoteProxies: failed('edges.remoteProxies') ? null : evidence.remoteProxyDetails,
+      inboundApps: inbound.apps,
+    }),
     coverage: {
       apexBodiesScanned: evidence.apexBodiesScanned,
       apexBodiesUnreadable: evidence.apexBodiesUnreadable,

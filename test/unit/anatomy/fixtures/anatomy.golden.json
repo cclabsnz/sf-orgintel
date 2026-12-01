@@ -102,7 +102,12 @@
         }
       ],
       "detection": "namedCredential",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": null,
+      "startedBy": {
+        "type": "OmniProcess",
+        "name": "AcmeSyncProcedure"
+      }
     },
     {
       "endpoint": "Acme_Payment_API",
@@ -118,7 +123,32 @@
         }
       ],
       "detection": "remoteActionChain",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": {
+        "objects": [
+          {
+            "name": "Account",
+            "label": "Account",
+            "reads": true,
+            "writes": false
+          },
+          {
+            "name": "Acme_Config__c",
+            "label": "Acme Config",
+            "reads": false,
+            "writes": true
+          }
+        ],
+        "fromClasses": [
+          "AcmeOrderSync",
+          "UtilHelper"
+        ],
+        "approximate": true
+      },
+      "startedBy": {
+        "type": "OmniProcess",
+        "name": "AcmeCheckoutFlow"
+      }
     },
     {
       "endpoint": "Acme_Payment_API",
@@ -130,7 +160,29 @@
         }
       ],
       "detection": "apexCallout",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": {
+        "objects": [
+          {
+            "name": "Account",
+            "label": "Account",
+            "reads": true,
+            "writes": false
+          },
+          {
+            "name": "Acme_Config__c",
+            "label": "Acme Config",
+            "reads": false,
+            "writes": true
+          }
+        ],
+        "fromClasses": [
+          "AcmeOrderSync",
+          "UtilHelper"
+        ],
+        "approximate": true
+      },
+      "startedBy": null
     },
     {
       "endpoint": "Acme_Shipping_API",
@@ -142,7 +194,9 @@
         }
       ],
       "detection": "endpointOnly",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": null,
+      "startedBy": null
     },
     {
       "endpoint": "Acme_Shipping_API",
@@ -154,7 +208,15 @@
         }
       ],
       "detection": "apexCallout",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": {
+        "objects": [],
+        "fromClasses": [
+          "AcmeShippingCalc"
+        ],
+        "approximate": true
+      },
+      "startedBy": null
     },
     {
       "endpoint": "External_Payments",
@@ -166,7 +228,15 @@
         }
       ],
       "detection": "apexCallout",
-      "attribution": "unattributed"
+      "attribution": "unattributed",
+      "data": {
+        "objects": [],
+        "fromClasses": [
+          "PayGatewayCallout"
+        ],
+        "approximate": true
+      },
+      "startedBy": null
     },
     {
       "endpoint": "Legacy_SFTP_Cred",
@@ -178,7 +248,9 @@
         }
       ],
       "detection": "endpointOnly",
-      "attribution": "unattributed"
+      "attribution": "unattributed",
+      "data": null,
+      "startedBy": null
     },
     {
       "endpoint": null,
@@ -190,7 +262,12 @@
         }
       ],
       "detection": "endpointOnly",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": null,
+      "startedBy": {
+        "type": "OmniProcess",
+        "name": "AcmeAuditProcedure"
+      }
     },
     {
       "endpoint": null,
@@ -202,7 +279,12 @@
         }
       ],
       "detection": "remoteActionChain",
-      "attribution": "prefixMatch"
+      "attribution": "prefixMatch",
+      "data": null,
+      "startedBy": {
+        "type": "OmniProcess",
+        "name": "AcmeLegacyProcedure"
+      }
     },
     {
       "endpoint": "Old_Partner_Site",
@@ -214,7 +296,9 @@
         }
       ],
       "detection": "endpointOnly",
-      "attribution": "unattributed"
+      "attribution": "unattributed",
+      "data": null,
+      "startedBy": null
     }
   ],
   "inbound": {
@@ -263,6 +347,70 @@
     "externalClientApps": 1,
     "otherApiLogins": 0,
     "tokenVisibility": "all"
+  },
+  "context": {
+    "products": {
+      "ACME": {
+        "plain": {
+          "text": "Order capture for ACME. Runbook: example.org",
+          "source": "orgDescription"
+        },
+        "candidates": []
+      }
+    },
+    "destinations": {
+      "NamedCredential:Acme_ERP_Cred": {
+        "type": "NamedCredential",
+        "name": "Acme_ERP_Cred",
+        "plain": {
+          "text": "Acme ERP gateway",
+          "source": "orgLabel"
+        },
+        "systemKind": {
+          "text": "MuleSoft CloudHub",
+          "source": "catalogue"
+        },
+        "domain": "cloudhub.io"
+      },
+      "NamedCredential:Legacy_SFTP_Cred": {
+        "type": "NamedCredential",
+        "name": "Legacy_SFTP_Cred",
+        "plain": null,
+        "systemKind": null,
+        "domain": null
+      },
+      "RemoteProxy:Acme_Shipping_API": {
+        "type": "RemoteProxy",
+        "name": "Acme_Shipping_API",
+        "plain": {
+          "text": "Carrier rates for ACME parcels",
+          "source": "orgDescription"
+        },
+        "systemKind": null,
+        "domain": "example.net"
+      },
+      "RemoteProxy:Old_Partner_Site": {
+        "type": "RemoteProxy",
+        "name": "Old_Partner_Site",
+        "plain": null,
+        "systemKind": null,
+        "domain": "example.com"
+      }
+    },
+    "callers": {
+      "ACME Cloudhub": {
+        "salesforceKind": null
+      },
+      "Example Monitor": {
+        "salesforceKind": null
+      },
+      "Old Siem": {
+        "salesforceKind": null
+      },
+      "Zed Sync": {
+        "salesforceKind": null
+      }
+    }
   },
   "coverage": {
     "apexBodiesScanned": 5,
