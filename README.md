@@ -147,6 +147,13 @@ destination are listed under the drawing rather than dropped. Inbound reads
 user without **Manage Users** sees only their own tokens, so apps with no visible evidence are
 marked *unverified* rather than unused (see [PERMISSIONS.md](PERMISSIONS.md)).
 
+Each box leads with what the org itself says the thing is (an app's description, a credential's
+label, a remote site's description) with the API name beneath, and destinations name their system
+when the endpoint's domain is in a short built-in catalogue. In-use outbound lines name the objects
+their Apex reads and writes, one call deep and marked approximate. Select a box and the readout
+gives the evidence and where every statement came from. Descriptions stay in the report and the
+`--json` artifact; none of it reaches `anatomy-fragment.json`.
+
 ## Caching
 
 Analysis is memoised under `~/.orgintel/cache/<orgId>/v<toolVersion>/`, keyed by a hash of the

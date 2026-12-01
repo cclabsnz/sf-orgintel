@@ -10,7 +10,40 @@ canonical published note and carries the provenance attestation and CycloneDX SB
 
 ## [Unreleased]
 
-Nothing yet.
+View B now says what each integration is, in the org's own words, and what data its code touches.
+A minor: the anatomy artifact gains an additive `context` block and per-edge `data` and
+`startedBy`; `version` stays 2 and `anatomy-fragment.json` is unchanged.
+
+### Added
+
+- **Plain-language context on the integration map.** Each box leads with what the org says the
+  thing is (an app's description or label, a Named Credential's label, a Remote Site's
+  description) and keeps its API name beneath. Destinations name their system when the endpoint's
+  domain is in a short built-in catalogue (MuleSoft CloudHub, SharePoint, Slack, AWS and others).
+  The readout says where every statement came from. Nothing is reworded or generated, and any URL
+  in a description is cut to its domain.
+- **What data a call touches.** Each in-use outbound line names the objects its Apex reads and
+  writes, one call deep, from the code anatomy already reads. On a real sandbox the classes making
+  callouts touched almost nothing themselves; the objects sat in the helpers they call. Marked
+  approximate.
+- **What starts a call**, when the traced chain names an Integration Procedure.
+- **Salesforce's own apps grouped.** Connected Apps Salesforce provides (CLI, Data Loader,
+  Workbench, the mobile apps and others) fold into one box, so the org's real integrations are not
+  buried under them.
+- **The boxes-and-lines map.** View B is redrawn as callers, products and destinations joined by
+  lines whose dash shows the evidence and whose weight shows use. Items with no use found fold into
+  one box per row, every member listed in the readout.
+
+### Changed
+
+- **Two-way** now means calls are in use in both directions, and product boxes count what is in
+  use rather than everything configured.
+
+### Permissions
+
+- Widened reads on `CustomApplication` (`Label`, `Description`), `NamedCredential` (`MasterLabel`,
+  `Endpoint`) and `RemoteProxy` (`Description`, `EndpointUrl`), and a new paged read of
+  `EntityDefinition` (`QualifiedApiName`, `Label`). See [PERMISSIONS.md](PERMISSIONS.md).
 
 ## [3.1.0] — 2026-11-29
 
