@@ -21,7 +21,7 @@ export async function collectObjectLabels(
     const out = new Map<string, string>();
     let after: string | null = null;
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const where: string = after === null ? '' : ` WHERE QualifiedApiName > '${after.replace(/'/g, "\\'")}'`;
+      const where: string = after === null ? '' : ` WHERE QualifiedApiName > '${after.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
       const rows: Array<{ QualifiedApiName?: string; Label?: string }> = await ctx.tooling.query(
         `SELECT QualifiedApiName, Label FROM EntityDefinition${where} ORDER BY QualifiedApiName LIMIT ${PAGE}`,
       );

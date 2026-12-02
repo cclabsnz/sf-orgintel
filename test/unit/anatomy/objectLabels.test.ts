@@ -41,6 +41,19 @@ describe('collectObjectLabels', () => {
     ]);
   });
 
+  it('escapes a backslash and a quote in the name it pages from', async () => {
+    const asked: string[] = [];
+    const first = Array.from({ length: 2000 }, (_, i) => ({ QualifiedApiName: i === 1999 ? "A\\b'c" : `A${i}`, Label: 'x' }));
+    const tooling = {
+      query: async <T>(soql: string): Promise<T[]> => {
+        asked.push(soql);
+        return (asked.length === 1 ? first : []) as T[];
+      },
+    };
+    await collectObjectLabels(mockIntelContext({ tooling: tooling as never }), [], []);
+    expect(asked[1]).toContain("WHERE QualifiedApiName > 'A\\\\b\\'c'");
+  });
+
   it('returns null and records the refusal rather than throwing', async () => {
     const notes: string[] = [];
     const unavailable: Unavailable[] = [];

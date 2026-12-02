@@ -58,7 +58,9 @@ describe('renderIntegrationMap', () => {
 
   it('shows no URL', async () => {
     const html = renderIntegrationMap(buildIntegrationMap(await artifacts()));
-    expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
+    const withoutSvgNamespace = html.split('http://www.w3.org/2000/svg').join('');
+    expect(withoutSvgNamespace).not.toContain('http://');
+    expect(withoutSvgNamespace).not.toContain('https://');
   });
 
   it('says so in words when there is no integration at all', () => {
