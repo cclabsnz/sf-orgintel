@@ -6,7 +6,7 @@
 
 /** Two-level public suffixes under which the registrable domain takes three labels. Fixed list. */
 const TWO_LEVEL = new Set([
-  'co.nz', 'govt.nz', 'org.nz', 'net.nz', 'ac.nz', 'health.nz',
+  'co.nz', 'govt.nz', 'org.nz', 'net.nz', 'ac.nz',
   'co.uk', 'org.uk', 'gov.uk', 'ac.uk',
   'com.au', 'gov.au', 'org.au', 'net.au', 'edu.au',
 ]);
