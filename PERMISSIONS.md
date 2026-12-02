@@ -44,6 +44,14 @@ tokens: without it the platform returns only the running user's, with no error. 
 `UserPermissionAccess.PermissionsManageUsers` and, when it is false or unreadable, marks every app
 it cannot see evidence for as *unverified* rather than calling it unused.
 
+**`sf intel anatomy`, integration context:** what the org says about its integrations.
+Reads `Label` and `Description` on `CustomApplication`; `MasterLabel`, `Description` and
+`Endpoint` on `NamedCredential`; `Description` and `EndpointUrl` on `RemoteProxy` (all Tooling,
+widening queries anatomy already makes); and `EntityDefinition` (`QualifiedApiName`, `Label`) to
+name the objects the integration code touches. Needs *View Setup and Configuration*. A refused
+read leaves that context out and says so; it never turns into "no description" or "touches no
+data". Endpoints are reduced to their domain before anything is shown.
+
 ## What it never needs
 
 - **No write permission of any kind**: not Modify All Data, not Customize Application for

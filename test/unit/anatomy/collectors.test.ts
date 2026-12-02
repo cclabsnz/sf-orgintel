@@ -32,6 +32,30 @@ describe('collectProducts', () => {
     expect(notes).toEqual([]);
   });
 
+  it('reads each app label and description with its name, in one query', async () => {
+    const seen: string[] = [];
+    const out = await collectProducts(
+      ctx({
+        tooling: mockTooling([
+          { test: (s) => { seen.push(s); return s.includes('CustomApplication'); }, records: [
+            { DeveloperName: 'ZED_Desk', Label: 'Zed service desk', Description: null },
+            { DeveloperName: 'ACME_Console', Label: 'Acme Console', Description: 'Order capture for ACME' },
+          ] },
+          { test: () => true, records: [] },
+        ]),
+        soql: mockSoql([{ test: () => true, records: [] }]),
+      }),
+      [],
+      [],
+    );
+    expect(seen).toContain('SELECT DeveloperName, Label, Description FROM CustomApplication WHERE NamespacePrefix = null');
+    expect(out.apps).toEqual(['ACME_Console', 'ZED_Desk']);
+    expect(out.appDetails).toEqual([
+      { developerName: 'ACME_Console', label: 'Acme Console', description: 'Order capture for ACME' },
+      { developerName: 'ZED_Desk', label: 'Zed service desk', description: null },
+    ]);
+  });
+
   it('records a note and returns empty rather than throwing', async () => {
     const notes: string[] = [];
     const unavailable: Unavailable[] = [];
@@ -43,7 +67,7 @@ describe('collectProducts', () => {
       notes,
       unavailable,
     );
-    expect(out).toEqual({ apps: [], packages: [], recordTypes: [], componentNames: [] });
+    expect(out).toEqual({ apps: [], appDetails: [], packages: [], recordTypes: [], componentNames: [] });
     expect(notes.length).toBeGreaterThan(0);
     expect(notes.join(' ')).not.toContain('—');
   });

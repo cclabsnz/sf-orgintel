@@ -1,20 +1,26 @@
 // test/unit/report/integrationMapView.test.ts
+import { describe, it, expect } from '@jest/globals';
 import { renderIntegrationMap } from '../../../src/report/integrationMapView.js';
-import { buildIntegrationMap, type IntegrationMap, type MapRow } from '../../../src/anatomy/view/integrationMap.js';
+import { buildIntegrationMap, type InboundCell, type IntegrationMap, type MapRow, type OutboundCell } from '../../../src/anatomy/view/integrationMap.js';
 import { artifacts } from '../anatomy/fixtures/input.js';
 
-const cell = (name: string, logins90d: number, status: 'inUse' | 'configuredOnly' | 'unverified' = 'inUse') => ({
-  name, logins90d, tokens: 1, lifetimeUses: 10, lastUsed: '2026-11-20', status, configured: true,
+const cell = (name: string, logins90d: number, status: InboundCell['status'] = 'inUse', over: Partial<InboundCell> = {}): InboundCell => ({
+  name, logins90d, tokens: 1, lifetimeUses: 10, lastUsed: '2026-11-20', status, configured: true, salesforceKind: null, ...over,
 });
-const out = (endpoint: string, status: 'inUse' | 'configuredOnly' = 'inUse') => ({
-  endpoint, status, via: [{ type: 'NamedCredential' as const, name: endpoint }], edges: 1,
+const out = (endpoint: string, over: Partial<OutboundCell> = {}): OutboundCell => ({
+  endpoint, status: 'inUse', via: [{ type: 'NamedCredential', name: endpoint }], edges: 1,
+  destinationType: 'NamedCredential', context: null, data: null, startedBy: [], ...over,
 });
+const extras = { plain: null, candidates: [], inUseIn: 0, inUseOut: 0, salesforceApps: [], unresolved: [] };
+const orgRow = (over: Partial<MapRow> = {}): MapRow => ({ key: 'org', kind: 'org', inbound: [], outbound: [], twoWay: false, ...extras, ...over });
 const map = (rows: MapRow[], over: Partial<IntegrationMap> = {}): IntegrationMap => ({
-  rows, idleProducts: 0, unresolved: [],
+  rows, idleProducts: 0, unresolved: rows.flatMap((r) => r.unresolved),
   inboundScaleMax: Math.max(0, ...rows.flatMap((r) => r.inbound.map((c) => c.logins90d))),
-  inboundRead: true, tokensRead: true, loginsRead: true, connectedAppsRead: true, empty: false, ...over,
+  inboundRead: true, tokensRead: true, loginsRead: true, connectedAppsRead: true, dataRead: true, empty: false, ...over,
 });
-const orgRow = (over: Partial<MapRow> = {}): MapRow => ({ key: 'org', kind: 'org', inbound: [], outbound: [], twoWay: false, ...over });
+/** The readouts embedded for the script, parsed back. */
+const readouts = (html: string): Array<{ title: string; facts: Array<{ k: string; v: string; source: string | null }> }> =>
+  JSON.parse(/<script type="application\/json" id="imap-data">([^<]*)<\/script>/.exec(html)![1]);
 
 describe('renderIntegrationMap', () => {
   it('renders byte-identical output for the same map', async () => {
@@ -23,39 +29,38 @@ describe('renderIntegrationMap', () => {
   });
 
   it('escapes org strings everywhere, including the embedded data', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('<img src=x onerror=1>', 5)] })]));
+    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('<img src=x onerror=1>', 5)], outbound: [out('X', {
+      context: { type: 'NamedCredential', name: 'X', plain: { text: '<script>alert(1)</script>', source: 'orgDescription' }, systemKind: null, domain: null },
+    })] })]));
     expect(html).not.toContain('<img');
+    expect(html).not.toContain('<script>alert');
     expect(html).toContain('&lt;img src=x onerror=1&gt;');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
   });
 
-  it('truncates long names on the canvas with the full name in a title', () => {
-    const long = 'A'.repeat(120);
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell(long, 5)] })]));
-    expect(html).toContain(`<title>${long}</title>`);
-    expect(html).toMatch(/>A{10,40}…</);
+  it('truncates long text on the canvas, with the whole of it in a title and the readout', () => {
+    const long = `Order capture ${'and more '.repeat(220)}`.trim();
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('X', {
+      context: { type: 'NamedCredential', name: 'X', plain: { text: long, source: 'orgDescription' }, systemKind: null, domain: null },
+    })] })]));
+    expect(html).toMatch(/>Order capture and more[^<]{0,60}…</);
+    expect(html).toContain(`<title>${long} · X</title>`);
+    expect(readouts(html).some((r) => r.facts.some((f) => f.v === long))).toBe(true);
   });
 
-  it('uses cadmium only for selection', async () => {
+  it('uses cadmium in exactly one rule, and that rule is selection', async () => {
     const html = renderIntegrationMap(buildIntegrationMap(await artifacts()));
-    const uses = html.split('#F2C200').length - 1;
-    expect(uses).toBeGreaterThan(0);
-    for (const m of html.matchAll(/([^{}]*)\{[^{}]*#F2C200[^{}]*\}/g)) expect(m[1]).toContain('.sel');
-    expect([...html.matchAll(/([^{}]*)\{[^{}]*#F2C200[^{}]*\}/g)]).toHaveLength(uses);
+    const rules = [...html.matchAll(/([^{}]*)\{[^{}]*#F2C200[^{}]*\}/g)];
+    expect(rules).toHaveLength(1);
+    expect(rules[0][1]).toContain('.sel');
+    expect(html.split('#F2C200').length - 1).toBe(1);
   });
 
-  it('prints the number beside every inbound bar', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('Big', 14522), cell('Small', 3)] })]));
-    const pairs = [...html.matchAll(/<rect class="bar"[^>]*\/><text class="fig"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(pairs).toEqual(['14,522', '3']);
-  });
-
-  it('marks two-way product rows ⇄ and the rest →', () => {
-    const html = renderIntegrationMap(map([
-      { key: 'ACME', kind: 'product', inbound: [cell('ACME App', 4)], outbound: [out('ACME_NC')], twoWay: true },
-      { key: 'BETA', kind: 'product', inbound: [], outbound: [out('BETA_NC')], twoWay: false },
-      orgRow({ outbound: [out('Org_NC')] }),
-    ]));
-    expect([...html.matchAll(/class="dir"[^>]*>([⇄→])</g)].map((m) => m[1])).toEqual(['⇄', '→', '→']);
+  it('shows no URL', async () => {
+    const html = renderIntegrationMap(buildIntegrationMap(await artifacts()));
+    const withoutSvgNamespace = html.split('http://www.w3.org/2000/svg').join('');
+    expect(withoutSvgNamespace).not.toContain('http://');
+    expect(withoutSvgNamespace).not.toContain('https://');
   });
 
   it('says so in words when there is no integration at all', () => {
@@ -64,126 +69,110 @@ describe('renderIntegrationMap', () => {
     expect(html).not.toContain('<svg');
   });
 
-  it('says inbound was not read rather than drawing no callers', () => {
-    const html = renderIntegrationMap(map([orgRow({ outbound: [out('Org_NC')] })], { inboundRead: false }));
-    expect(html).toContain('Inbound callers not read. See coverage above.');
+  it('says what was not read rather than drawing nothing', () => {
+    expect(renderIntegrationMap(map([orgRow()], { inboundRead: false, connectedAppsRead: false, tokensRead: false })))
+      .toContain('Inbound callers were not read');
+    expect(renderIntegrationMap(map([orgRow({ inbound: [cell('A', 0, 'unverified', { tokens: null })] })], { tokensRead: false })))
+      .toContain('OAuth tokens were not read');
+    expect(renderIntegrationMap(map([orgRow()], { loginsRead: false }))).toContain('OAuth logins were not read');
+    expect(renderIntegrationMap(map([orgRow()], { dataRead: false }))).toContain('data the calls touch was not read');
   });
 
-  it('labels unverified apps', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('Quiet', 0, 'unverified')] })]));
-    expect(html).toContain('UNVERIFIED');
+  it('draws no empty second line when the org says nothing', () => {
+    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('A', 3)], outbound: [out('B')] })]));
+    expect(html).not.toMatch(/<text[^>]*>\s*<\/text>/);
+    expect(html).not.toMatch(/unknown/i);
   });
 
-  it('grows with its rows, and never stacks two rows on one line', () => {
-    const small = renderIntegrationMap(map([orgRow({ inbound: [cell('One', 1)] })]));
-    const inbound = Array.from({ length: 45 }, (_, i) => cell(`App ${i}`, i));
-    const outbound = Array.from({ length: 120 }, (_, i) => out(`NC_${i}`));
-    const big = renderIntegrationMap(map([orgRow({ inbound, outbound })]));
-    const height = (h: string) => Number(/viewBox="0 0 \d+ (\d+(?:\.\d+)?)"/.exec(h)![1]);
-    expect(height(big)).toBeGreaterThan(height(small));
-    const ys = [...big.matchAll(/<text class="(?:name|dest)"[^>]* y="([\d.]+)"/g)].map((m) => m[1]);
-    const inYs = [...big.matchAll(/<text class="name"[^>]* y="([\d.]+)"/g)].map((m) => m[1]);
-    expect(new Set(inYs).size).toBe(45);
-    expect(ys.length).toBe(165);
-  });
-
-  it('lists calls with no destination named', () => {
-    const html = renderIntegrationMap(map([orgRow()], {
-      unresolved: [{ caller: 'ACME', via: [{ type: 'ApexClass', name: 'AcmeSync' }], detection: 'apexCallout' }],
-    }));
-    expect(html).toContain('Calls with no destination named (1)');
-    expect(html).toContain('AcmeSync');
+  it('draws a data label on an in-use line', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('X', {
+      data: { objects: [{ name: 'Acme_Order__c', label: 'Acme Order', reads: false, writes: true }], fromClasses: ['A'], approximate: true },
+    })] })]));
+    expect(html).toContain('>writes Acme Order<');
   });
 
   it('counts idle products in one line', () => {
-    const html = renderIntegrationMap(map([orgRow({ outbound: [out('X')] })], { idleProducts: 4 }));
-    expect(html).toContain('4 products with no integration found');
+    expect(renderIntegrationMap(map([orgRow({ outbound: [out('X')] })], { idleProducts: 3 })))
+      .toContain('3 products with no integration found.');
+  });
+
+  it('makes every box reachable by keyboard', () => {
+    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('A', 3)], outbound: [out('B')] })]));
+    const boxes = [...html.matchAll(/<g class="b [^"]*"[^>]*>/g)].map((m) => m[0]);
+    expect(boxes.length).toBe(3);
+    for (const b of boxes) {
+      expect(b).toContain('tabindex="0"');
+      expect(b).toContain('role="button"');
+      expect(b).toMatch(/aria-label="[^"]+"/);
+    }
+    expect(html).toContain("e.key==='Enter'||e.key===' '");
+    expect(html).toContain("e.key==='Escape'");
+  });
+
+  it('breaks out of the report column so destinations are never scrolled away', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toMatch(/\.imap-frame\{[^}]*width:min\(calc\(100vw - 32px\),1440px\)/);
+    expect(html).toMatch(/\.imap-frame\{[^}]*margin:12px 0 12px calc\(50% - min\(50vw - 16px,720px\)\)/);
+  });
+
+  it('wraps a long product line rather than cutting it', () => {
+    const html = renderIntegrationMap(map([
+      { key: 'ACME', kind: 'product', inbound: [], outbound: [out('A')], twoWay: false, ...extras,
+        plain: { text: 'Acme Order Capture And Fulfilment', source: 'orgDescription' } },
+      orgRow(),
+    ]));
+    expect(html).toContain('>Acme Order Capture<');
+    expect(html).toContain('>And Fulfilment<');
+  });
+
+  it('lets selection dim the other rows after the entrance has played', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toMatch(/animation:imap-in [^;}]*backwards/);
+    expect(html).not.toMatch(/animation:imap-in [^;}]*both/);
+  });
+
+  it('opens the readout on a summary of the whole map', () => {
+    const html = renderIntegrationMap(map([
+      { key: 'ACME', kind: 'product', inbound: [], outbound: [out('A')], twoWay: false, ...extras, inUseOut: 1 },
+      orgRow({ inbound: [cell('C', 4)], inUseIn: 1, unresolved: [{ caller: null, via: [], detection: 'remoteActionChain' }] }),
+    ]));
+    const readout = /<div class="imap-readout"[^>]*>([\s\S]*?)<\/div>\n<\/div>/.exec(html)![1];
+    expect(readout).toContain('Products that integrate');
+    expect(readout).toMatch(/Callers in use<\/div><div class="ro-v">1</);
+    expect(readout).toMatch(/Destinations in use<\/div><div class="ro-v">1</);
+    expect(readout).toMatch(/Calls with no destination named<\/div><div class="ro-v">1</);
+  });
+
+  it('tells a phone reader the map scrolls sideways', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toContain('Scroll sideways for products and destinations');
+    expect(html).toMatch(/\.imap-hint\{display:none\}/);
+    expect(html).toMatch(/@media \(max-width:820px\)\{[^@]*\.imap-hint\{display:block/);
+  });
+
+  it('lets a long API name break after its underscores in the readout title', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('ACME_Order_Gateway')] })]));
+    expect(readouts(html).find((r) => r.title.startsWith('ACME'))?.title).toBe('ACME_\u200bOrder_\u200bGateway');
+  });
+
+  it('honours reduced motion', () => {
+    expect(renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]))).toContain('prefers-reduced-motion');
+  });
+
+  it('keeps the readout pinned beside the map', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    expect(html).toMatch(/\.imap-readout[^{]*\{[^}]*position:sticky/);
+    expect(html).toContain('aria-live="polite"');
   });
 
   it('references nothing outside the file', async () => {
     const html = renderIntegrationMap(buildIntegrationMap(await artifacts()));
-    expect(html).not.toMatch(/(?:src|href)="https?:|url\(https?:/);
+    expect(html).not.toMatch(/\b(src|href)="(https?:)?\/\//);
+    expect(html).not.toMatch(/@import|url\((?!#)/);
   });
 
-  it('labels the scale at its ends only, so the figures never collide', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('Big', 25965), cell('Mid', 12983)] })]));
-    expect([...html.matchAll(/<text class="tick"[^>]*>([\d,]+)</g)].map((m) => m[1])).toEqual(['0', '25,965']);
-  });
-
-  it('lists configured apps that never held a token compactly, every name kept', () => {
-    const never = (name: string) => ({ ...cell(name, 0, 'configuredOnly'), tokens: 0, lifetimeUses: 0, lastUsed: null });
-    const names = Array.from({ length: 12 }, (_, i) => `Stock App ${i}`);
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('Live', 5), ...names.map(never)] })]));
-    expect(html).toContain('NEVER ISSUED A TOKEN (12)');
-    for (const n of names) expect(html).toContain(n);
-    expect([...html.matchAll(/<text class="never"/g)].length).toBeLessThan(12);
-  });
-
-  it('packs never-issued names to the width of the column', () => {
-    const never = (name: string) => ({ ...cell(name, 0, 'configuredOnly'), tokens: 0, lifetimeUses: 0, lastUsed: null });
-    const names = Array.from({ length: 30 }, (_, i) => `App${String(i).padStart(2, '0')}`);
-    const html = renderIntegrationMap(map([orgRow({ inbound: names.map(never) })]));
-    const lines = [...html.matchAll(/<text class="never[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    // 376px of column at the 10.5px face's ~5.6px advance fits 67 characters, eight "App00 · "
-    // names a line: four lines for thirty. Measured at the 11px advance it packed seven, five lines.
-    expect(lines.length).toBeLessThanOrEqual(4);
-    for (const l of lines) expect(l.length).toBeLessThanOrEqual(67);
-  });
-
-  it('keeps the readout above the map and pinned while it scrolls', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('One', 1)] })]));
-    expect(html.indexOf('id="imap-readout"')).toBeLessThan(html.indexOf('<svg'));
-    expect(html).toMatch(/\.imap-readout\{[^}]*position:sticky/);
-  });
-
-  it('pins the readout only while the map is on screen', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('One', 1)] })]));
-    const frame = /<div class="imap-frame">([\s\S]*?)<\/div>\s*<\/div>/.exec(html);
-    expect(frame?.[1]).toContain('id="imap-readout"');
-    expect(frame?.[1]).toContain('<svg');
-    expect(html.indexOf('Calls with no destination named')).toBe(-1);
-  });
-
-  it('scrolls the unresolved table inside its own frame on a narrow screen', () => {
-    const html = renderIntegrationMap(map([orgRow()], {
-      unresolved: [{ caller: 'ACME', via: [{ type: 'ApexClass', name: 'Omnistudio.DocumentServiceGateway' }], detection: 'remoteActionChain' }],
-    }));
-    expect(html).toMatch(/<div style="overflow-x:auto"><table>/);
-  });
-
-  it('says tokens were not read, not filtered, when the token read was refused', () => {
-    const unread = { ...cell('Quiet', 0, 'unverified'), tokens: null, lifetimeUses: null, lastUsed: null };
-    const html = renderIntegrationMap(map([orgRow({ inbound: [unread] })], { tokensRead: false }));
-    expect(html).toContain('OAUTH TOKENS NOT READ');
-    expect(html).toContain('tokens not read');
-    expect(html).not.toContain('cannot see every user');
-  });
-
-  it('says logins were not read', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('Quiet', 0, 'unverified')] })], { loginsRead: false }));
-    expect(html).toContain('OAUTH LOGINS NOT READ');
-  });
-
-  it('still lists callers seen in logins when the Connected App and token reads failed', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('Login Only', 900)] })], { inboundRead: false, tokensRead: false, connectedAppsRead: false }));
-    expect(html).toContain('Inbound callers not read. See coverage above.');
-    expect(html).toContain('Login Only');
-  });
-
-  it('gives every destination its evidence on hover', () => {
-    const cellOut = { endpoint: 'ACME_NC', status: 'inUse' as const, via: [{ type: 'OmniProcess' as const, name: 'Acme_Proc' }, { type: 'ApexClass' as const, name: 'AcmeSync' }], edges: 2 };
-    const html = renderIntegrationMap(map([orgRow({ outbound: [cellOut] })]));
-    expect(html).toMatch(/<title>ACME_NC · 2 calls · traced via Acme_Proc › AcmeSync<\/title>/);
-  });
-
-  it('puts lifetime token uses in the readout', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [cell('A', 5), cell('B', 1)] })]));
-    expect(html).toContain('20 lifetime token uses');
-  });
-
-  it('does not call an app unmatched when Connected Apps were not read', () => {
-    const html = renderIntegrationMap(map([orgRow({ inbound: [{ ...cell('Seen', 4), configured: false }] })], { connectedAppsRead: false }));
-    expect(html).not.toContain('not matched to a configured app');
-    expect(html).toContain('Connected Apps not read');
+  it('explains its marks in a legend', () => {
+    const html = renderIntegrationMap(map([orgRow({ outbound: [out('B')] })]));
+    for (const s of ['In use', 'Configured, no use found', 'Use not checkable', 'Destination not named']) expect(html).toContain(s);
   });
 });

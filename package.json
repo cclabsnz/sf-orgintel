@@ -84,7 +84,9 @@
       "js-yaml@3": "^3.15.2",
       "handlebars": "^4.7.9",
       "brace-expansion": "^5.0.11",
-      "fast-uri@3": "^3.1.6"
+      "fast-uri@3": "^3.1.6",
+      "websocket-driver@<0.8.0": "^0.8.2",
+      "ws@8": "^8.23.0"
     }
   }
 }

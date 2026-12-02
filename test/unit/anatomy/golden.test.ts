@@ -18,16 +18,34 @@
 // change already produced. Do not regenerate it to clear a failure: a regenerated golden pins
 // the change, which is the guarantee this file exists to refuse. A field added to or dropped
 // from `AnatomyArtifact` moves nothing else in the suite.
+//
+// Re-captured once, on 2026-12-02, for integration context (3.2). That change is additive: it
+// adds `context` and, on every edge, `data` and `startedBy`. The second case below is the proof:
+// strip exactly those keys and the artifact is byte-identical to the 3.1.0 golden, kept beside
+// this one as `anatomy.golden.v31.json`. A re-capture that cannot pass that comparison is not
+// additive, and is the kind this file exists to refuse.
 import { describe, it, expect } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifacts } from './fixtures/input.js';
 
 const GOLDEN = join(process.cwd(), 'test/unit/anatomy/fixtures/anatomy.golden.json');
+/** The golden as 3.1.0 froze it, before integration context. Kept so the re-capture stays proven. */
+const GOLDEN_31 = join(process.cwd(), 'test/unit/anatomy/fixtures/anatomy.golden.v31.json');
 
 describe('the anatomy artifact `--json` emits', () => {
   it('produces a byte-identical artifact', async () => {
     const actual = JSON.stringify(await artifacts(), null, 2) + '\n';
     expect(actual).toBe(readFileSync(GOLDEN, 'utf8'));
+  });
+
+  it('adds only context, data and startedBy to what 3.1.0 froze', async () => {
+    const a = structuredClone(await artifacts()) as unknown as Record<string, unknown> & { edges: Array<Record<string, unknown>> };
+    delete a.context;
+    for (const e of a.edges) {
+      delete e.data;
+      delete e.startedBy;
+    }
+    expect(JSON.stringify(a, null, 2) + '\n').toBe(readFileSync(GOLDEN_31, 'utf8'));
   });
 });

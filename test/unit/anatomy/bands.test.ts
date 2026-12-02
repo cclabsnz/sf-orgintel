@@ -7,6 +7,7 @@ const artifact = (over: Partial<AnatomyArtifact> = {}): AnatomyArtifact => ({
   products: [],
   personas: [],
   inbound: { apps: [], externalClientApps: 0, otherApiLogins: 0, tokenVisibility: 'all' },
+  context: { products: {}, destinations: {}, callers: {} },
   channels: [],
   capabilities: {
     apexClasses: 0, apexTriggers: 0, flows: 0, lwc: 0, aura: 0,

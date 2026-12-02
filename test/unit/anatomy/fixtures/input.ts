@@ -47,8 +47,14 @@ function ctx() {
   return mockIntelContext({
     tooling: mockTooling([
       // -- products.ts --
-      { test: (s) => s === 'SELECT DeveloperName FROM CustomApplication WHERE NamespacePrefix = null',
-        records: [{ DeveloperName: 'Acme_Console' }, { DeveloperName: 'Ops_Portal' }] },
+      // Label and Description feed the map's plain-language context. The description carries a
+      // URL on purpose: only its registrable domain may reach the artifact.
+      { test: (s) => s === 'SELECT DeveloperName, Label, Description FROM CustomApplication WHERE NamespacePrefix = null',
+        records: [
+          { DeveloperName: 'Acme_Console', Label: 'Acme Console',
+            Description: 'Order capture for ACME. Runbook: https://wiki.acme.example.org/orders?page=2' },
+          { DeveloperName: 'Ops_Portal', Label: 'Ops Portal', Description: null },
+        ] },
       { test: (s) => s === 'SELECT SubscriberPackage.NamespacePrefix FROM InstalledSubscriberPackage',
         records: [
           { SubscriberPackage: { NamespacePrefix: 'acme' } },
@@ -75,19 +81,36 @@ function ctx() {
       // -- integrationEdges.ts: Apex body scan --
       { test: (s) => s === 'SELECT Id, Name, Body FROM ApexClass WHERE NamespacePrefix = null ORDER BY Id',
         records: [
-          { Name: 'AcmeOrderSync', Body: "public class AcmeOrderSync { void run(){ String x = 'callout:Acme_Payment_API'; } }" },
+          // AcmeOrderSync is a thin connector: the objects sit in UtilHelper, one call away.
+          { Name: 'AcmeOrderSync', Body: "public class AcmeOrderSync { void run(){ String x = 'callout:Acme_Payment_API'; UtilHelper.save(); } }" },
           { Name: 'AcmeInvoiceBuilder', Body: null },
           { Name: 'AcmeShippingCalc', Body: "public class AcmeShippingCalc { void ship(){ String x = 'callout:Acme_Shipping_API'; } }" },
           { Name: 'PayGatewayCallout', Body: "public class PayGatewayCallout { void call(){ String x = 'callout:External_Payments'; } }" },
-          { Name: 'UtilHelper', Body: 'public class UtilHelper { }' },
+          { Name: 'UtilHelper', Body: 'public class UtilHelper { static void save(){ ' +
+              'List<Account> a = [SELECT Id FROM Account]; Acme_Config__c c = new Acme_Config__c(); insert c; } }' },
           { Name: 'ZetaBridge', Body: 'public class ZetaBridge { }' },
         ] },
       { test: (s) => s === 'SELECT COUNT(Id) FROM ApexClass WHERE NamespacePrefix != null',
         records: [{ expr0: 2 }] },
-      { test: (s) => s === 'SELECT DeveloperName FROM NamedCredential ORDER BY DeveloperName',
-        records: [{ DeveloperName: 'Acme_ERP_Cred' }, { DeveloperName: 'Legacy_SFTP_Cred' }] },
-      { test: (s) => s === 'SELECT SiteName FROM RemoteProxy ORDER BY SiteName',
-        records: [{ SiteName: 'Acme_Shipping_API' }, { SiteName: 'Old_Partner_Site' }] },
+      { test: (s) => s === 'SELECT DeveloperName, MasterLabel, Endpoint FROM NamedCredential ORDER BY DeveloperName',
+        records: [
+          { DeveloperName: 'Acme_ERP_Cred', MasterLabel: 'Acme ERP gateway',
+            Endpoint: 'https://acme-erp.cloudhub.io/api' },
+          { DeveloperName: 'Legacy_SFTP_Cred', MasterLabel: 'Legacy_SFTP_Cred', Endpoint: null },
+        ] },
+      { test: (s) => s === 'SELECT SiteName, Description, EndpointUrl FROM RemoteProxy ORDER BY SiteName',
+        records: [
+          { SiteName: 'Acme_Shipping_API', Description: 'Carrier rates for ACME parcels',
+            EndpointUrl: 'https://rates.shipping.example.net' },
+          { SiteName: 'Old_Partner_Site', Description: null, EndpointUrl: 'https://old.partner.example.com' },
+        ] },
+      // -- objectLabels.ts --
+      { test: (s) => s === 'SELECT QualifiedApiName, Label FROM EntityDefinition ORDER BY QualifiedApiName LIMIT 2000',
+        records: [
+          { QualifiedApiName: 'Account', Label: 'Account' },
+          { QualifiedApiName: 'Acme_Config__c', Label: 'Acme Config' },
+          { QualifiedApiName: 'Case', Label: 'Case' },
+        ] },
       // -- identity.ts -- DeveloperName is fixture-only: it never joins the published SsoConfig
       // shape (see identity.ts's CollectedIdentity doc), so it does not appear in the artifact the
       // golden freezes.

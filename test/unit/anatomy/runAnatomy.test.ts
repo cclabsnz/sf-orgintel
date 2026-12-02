@@ -1,6 +1,6 @@
 import { mockSoql, mockTooling, mockRest } from '../helpers/mocks.js';
 import { runAnatomy } from '../../../src/anatomy/runAnatomy.js';
-import { artifacts } from './fixtures/input.js';
+import { artifacts, runResult } from './fixtures/input.js';
 import { buildBands } from '../../../src/anatomy/view/bands.js';
 
 const emptyCtx = (): any => ({
@@ -174,5 +174,67 @@ describe('runAnatomy inbound', () => {
     ]);
     expect(a.inbound.externalClientApps).toBe(1);
     expect(a.inbound.tokenVisibility).toBe('all');
+  });
+});
+
+describe('runAnatomy integration context', () => {
+  it('carries what the org says about its integrations', async () => {
+    const a = await artifacts();
+    expect(a.context.destinations['NamedCredential:Acme_ERP_Cred']).toMatchObject({
+      plain: { text: 'Acme ERP gateway', source: 'orgLabel' },
+      systemKind: { text: 'MuleSoft CloudHub', source: 'catalogue' },
+    });
+    expect(a.context.products.ACME?.plain).toEqual({ text: 'Order capture for ACME. Runbook: example.org', source: 'orgDescription' });
+  });
+
+  it('names the objects behind a thin connector, marked approximate', async () => {
+    const a = await artifacts();
+    const e = a.edges.find((x) => x.endpoint === 'Acme_Payment_API' && x.via.some((h) => h.name === 'AcmeOrderSync'));
+    expect(e?.data).toEqual({
+      objects: [
+        { name: 'Account', label: 'Account', reads: true, writes: false },
+        { name: 'Acme_Config__c', label: 'Acme Config', reads: false, writes: true },
+      ],
+      fromClasses: ['AcmeOrderSync', 'UtilHelper'],
+      approximate: true,
+    });
+    for (const x of a.edges) {
+      expect(x).toHaveProperty('data');
+      expect(x).toHaveProperty('startedBy');
+    }
+  });
+
+  it('shows no URL anywhere in the context', async () => {
+    const a = await artifacts();
+    expect(JSON.stringify(a.context)).not.toMatch(/https?:\/\//);
+  });
+
+  it('keeps every piece of context out of the fragment', async () => {
+    const { fragment } = await runResult();
+    const f = JSON.stringify(fragment);
+    for (const s of ['Acme ERP gateway', 'Order capture', 'MuleSoft CloudHub', 'Carrier rates', 'approximate', 'startedBy', 'Acme Config']) {
+      expect(f).not.toContain(s);
+    }
+  });
+
+  it('has no data when object labels were refused, and says so', async () => {
+    const ctx: any = {
+      soql: mockSoql([{ test: () => true, records: [], totalSize: 0 }]),
+      tooling: mockTooling([
+        { test: (s) => s.includes('EntityDefinition'), error: new Error('INSUFFICIENT_ACCESS') },
+        { test: (s) => s.includes('Body FROM ApexClass'), records: [
+          { Name: 'AcmeConnector', Body: "public class AcmeConnector { String u = 'callout:ACME_OG'; }" },
+        ] },
+        { test: () => true, records: [] },
+      ]),
+      rest: mockRest([]),
+      metadata: { list: async () => [] },
+    };
+    const { artifact: a } = await runAnatomy(ctx, prov);
+    expect(a.edges.length).toBeGreaterThan(0);
+    for (const e of a.edges) expect(e.data).toBeNull();
+    expect(a.coverage.unavailable.map((u) => u.scope)).toContain('context.objectLabels');
+    const { fragment } = await runAnatomy(ctx, prov);
+    expect(JSON.stringify(fragment)).not.toContain('context.objectLabels');
   });
 });
